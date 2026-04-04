@@ -120,6 +120,7 @@
     let lastRenderedPageNum = 0;
     let lastRenderedScale = 0;
     let prefetchThumbWindow = null;
+    let lastFollowedThumbPage = 0;
     const pageTextCache = /* @__PURE__ */ new Map();
     const setStatus = (message) => {
       if (statusEl) {
@@ -162,10 +163,28 @@
       if (zoomOutBtn) zoomOutBtn.disabled = rendering;
       if (thumbList) {
         const items = thumbList.querySelectorAll(".thumb-item");
-        items.forEach((item) => {
+        let activeItem = null;
+        for (let index = 0; index < items.length; index += 1) {
+          const item = items[index];
           const itemPage = Number(item.dataset.page ?? "0");
-          item.classList.toggle("active", itemPage === pageNum);
-        });
+          const isActive = itemPage === pageNum;
+          item.classList.toggle("active", isActive);
+          if (isActive) {
+            activeItem = item;
+          }
+        }
+        if (activeItem && thumbsPane instanceof HTMLElement && lastFollowedThumbPage !== pageNum) {
+          const paneRect = thumbsPane.getBoundingClientRect();
+          const itemRect = activeItem.getBoundingClientRect();
+          const fullyVisible = itemRect.top >= paneRect.top && itemRect.bottom <= paneRect.bottom;
+          if (!fullyVisible) {
+            activeItem.scrollIntoView({
+              block: "nearest",
+              inline: "nearest"
+            });
+          }
+          lastFollowedThumbPage = pageNum;
+        }
       }
       prefetchThumbWindow?.(pageNum);
       updateSearchUi();
