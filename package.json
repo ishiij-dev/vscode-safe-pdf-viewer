@@ -1,0 +1,56 @@
+{
+  "name": "vscode-safe-pdf-viewer",
+  "displayName": "Safe PDF Viewer",
+  "description": "Read-only, security-first PDF viewer for VS Code",
+  "version": "0.0.1",
+  "publisher": "ishiij-dev",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCustomEditor:safePdfViewer.viewer"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "safePdfViewer.viewer",
+        "displayName": "Safe PDF Viewer",
+        "selector": [
+          {
+            "filenamePattern": "*.pdf"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "commands": [
+      {
+        "command": "safePdfViewer.openDefault",
+        "title": "Safe PDF Viewer: Open Current PDF"
+      },
+      {
+        "command": "safePdfViewer.openExternal",
+        "title": "Safe PDF Viewer: Open Current PDF Externally"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "lint": "echo 'No lint step yet'",
+    "vscode:prepublish": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/vscode": "^1.95.0",
+    "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "pdfjs-dist": "^5.6.205"
+  }
+}
