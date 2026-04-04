@@ -93,6 +93,18 @@ function isPdfTextItem(item: PdfTextItem): item is PdfTextItemWithGeometry {
   );
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  ) {
+    return true;
+  }
+
+  return target instanceof HTMLElement && target.isContentEditable;
+}
+
 async function main(): Promise<void> {
   const config = window.safePdfViewerConfig;
   if (!config) {
@@ -610,6 +622,28 @@ async function main(): Promise<void> {
     await queueRenderPage(nextPage, delta > 0 ? "top" : "bottom");
   };
 
+  const movePageByDelta = async (delta: number): Promise<void> => {
+    if (!pdfDoc || delta === 0) {
+      return;
+    }
+
+    const nextPage = pageNum + delta;
+    if (nextPage < 1 || nextPage > pdfDoc.numPages) {
+      return;
+    }
+
+    await queueRenderPage(nextPage);
+  };
+
+  const zoomByDelta = async (delta: number): Promise<void> => {
+    const nextScale = Math.max(0.5, Math.min(3.0, scale + delta));
+    if (nextScale === scale) {
+      return;
+    }
+    scale = nextScale;
+    await queueRenderPage(pageNum);
+  };
+
   const moveSearchMatch = async (delta: number): Promise<void> => {
     if (searching || searchMatches.length === 0) {
       return;
@@ -729,6 +763,50 @@ async function main(): Promise<void> {
       event.preventDefault();
       searchInput.focus();
       searchInput.select();
+      return;
+    }
+
+    if (modifier || event.altKey) {
+      return;
+    }
+
+    if (isEditableTarget(event.target)) {
+      return;
+    }
+
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      void movePageByDelta(-1);
+      return;
+    }
+
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      void movePageByDelta(1);
+      return;
+    }
+
+    if (event.key === "Home") {
+      event.preventDefault();
+      void queueRenderPage(1);
+      return;
+    }
+
+    if (event.key === "End" && pdfDoc) {
+      event.preventDefault();
+      void queueRenderPage(pdfDoc.numPages);
+      return;
+    }
+
+    if (event.key === "+" || event.key === "=") {
+      event.preventDefault();
+      void zoomByDelta(0.15);
+      return;
+    }
+
+    if (event.key === "-" || event.key === "_") {
+      event.preventDefault();
+      void zoomByDelta(-0.15);
     }
   });
 
