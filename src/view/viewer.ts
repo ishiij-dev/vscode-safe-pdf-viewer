@@ -73,6 +73,10 @@ interface SearchMatch {
 
 type PageAlign = "top" | "bottom";
 
+const PREFETCH_PAGE_RADIUS = 2;
+const THUMB_PREFETCH_RADIUS = 2;
+const SEARCH_TEXT_CACHE_MAX_DISTANCE = 24;
+
 declare global {
   interface Window {
     safePdfViewerConfig?: SafePdfViewerConfig;
@@ -171,6 +175,11 @@ async function main(): Promise<void> {
   let pendingPageAlign: PageAlign | null = null;
   let wheelDeltaAccumulator = 0;
   let lastWheelPageSwitchAt = 0;
+  let lastRenderedPage: PdfPage | null = null;
+  let lastRenderedViewport: PdfViewport | null = null;
+  let lastRenderedPageNum = 0;
+  let lastRenderedScale = 0;
+  let prefetchThumbWindow: ((centerPage: number) => void) | null = null;
   const pageTextCache = new Map<number, SearchTextEntry[]>();
 
   const setStatus = (message: string): void => {
@@ -232,6 +241,7 @@ async function main(): Promise<void> {
       });
     }
 
+    prefetchThumbWindow?.(pageNum);
     updateSearchUi();
   };
 
@@ -296,6 +306,25 @@ async function main(): Promise<void> {
     return entries;
   };
 
+  const trimSearchTextCache = (centerPage: number): void => {
+    for (const cachedPage of pageTextCache.keys()) {
+      if (Math.abs(cachedPage - centerPage) > SEARCH_TEXT_CACHE_MAX_DISTANCE) {
+        pageTextCache.delete(cachedPage);
+      }
+    }
+  };
+
+  const prefetchNearbyPages = (doc: PdfDocument, centerPage: number): void => {
+    const from = Math.max(1, centerPage - PREFETCH_PAGE_RADIUS);
+    const to = Math.min(doc.numPages, centerPage + PREFETCH_PAGE_RADIUS);
+    for (let pageIndex = from; pageIndex <= to; pageIndex += 1) {
+      if (pageIndex === centerPage) {
+        continue;
+      }
+      void doc.getPage(pageIndex).catch(() => {});
+    }
+  };
+
   const buildSearchMatches = async (
     termLower: string,
     token: number,
@@ -331,6 +360,7 @@ async function main(): Promise<void> {
 
     thumbObserver?.disconnect();
     thumbObserver = null;
+    prefetchThumbWindow = null;
     thumbList.replaceChildren();
     const maxThumbWidth = 140;
     const renderScaleCap =
@@ -381,6 +411,21 @@ async function main(): Promise<void> {
       }
     };
 
+    const renderThumbnailWindow = (centerPage: number): void => {
+      const from = Math.max(1, centerPage - THUMB_PREFETCH_RADIUS);
+      const to = Math.min(doc.numPages, centerPage + THUMB_PREFETCH_RADIUS);
+      for (let pageIndex = from; pageIndex <= to; pageIndex += 1) {
+        const item = thumbList.querySelector<HTMLButtonElement>(
+          `.thumb-item[data-page="${pageIndex}"]`,
+        );
+        if (!item) {
+          continue;
+        }
+        void renderThumbnailForItem(item, pageIndex);
+      }
+    };
+    prefetchThumbWindow = renderThumbnailWindow;
+
     if (typeof IntersectionObserver !== "undefined") {
       thumbObserver = new IntersectionObserver(
         (entries) => {
@@ -407,6 +452,9 @@ async function main(): Promise<void> {
       );
     }
 
+    const eagerInitialThumbnails =
+      doc.numPages > 200 ? 2 : doc.numPages > 80 ? 4 : 8;
+
     for (let pageIndex = 1; pageIndex <= doc.numPages; pageIndex += 1) {
       const item = document.createElement("button");
       item.type = "button";
@@ -431,11 +479,12 @@ async function main(): Promise<void> {
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
 
-      if (pageIndex <= 8) {
+      if (pageIndex <= eagerInitialThumbnails) {
         void renderThumbnailForItem(item, pageIndex);
       }
     }
 
+    renderThumbnailWindow(pageNum);
     updateControls();
   };
 
@@ -522,6 +571,14 @@ async function main(): Promise<void> {
     });
   };
 
+  const refreshSearchLayerForCurrentPage = async (): Promise<void> => {
+    if (!pdfDoc || !lastRenderedViewport || pageNum !== lastRenderedPageNum) {
+      return;
+    }
+
+    await renderSearchLayer(pdfDoc, lastRenderedViewport, pageNum);
+  };
+
   const renderPage = async (
     num: number,
     align: PageAlign | null,
@@ -563,6 +620,13 @@ async function main(): Promise<void> {
 
       await renderSearchLayer(doc, viewport, num);
       await renderLinkLayer(page, viewport);
+      trimSearchTextCache(num);
+      prefetchNearbyPages(doc, num);
+
+      lastRenderedPage = page;
+      lastRenderedViewport = viewport;
+      lastRenderedPageNum = num;
+      lastRenderedScale = scale;
 
       if (viewerPane) {
         if (align === "top") {
@@ -598,6 +662,18 @@ async function main(): Promise<void> {
     num: number,
     align: PageAlign | null = null,
   ): Promise<void> => {
+    if (
+      !rendering &&
+      align === null &&
+      num === pageNum &&
+      num === lastRenderedPageNum &&
+      scale === lastRenderedScale &&
+      lastRenderedPage &&
+      lastRenderedViewport
+    ) {
+      return;
+    }
+
     pendingPageAlign = align;
     if (rendering) {
       pendingPage = num;
@@ -655,7 +731,11 @@ async function main(): Promise<void> {
     activeSearchMatchIndex = next;
 
     const target = searchMatches[next];
-    await queueRenderPage(target.page);
+    if (target.page === pageNum) {
+      await refreshSearchLayerForCurrentPage();
+    } else {
+      await queueRenderPage(target.page);
+    }
     updateSearchUi();
   };
 
@@ -670,7 +750,7 @@ async function main(): Promise<void> {
       activeSearchMatchIndex = -1;
       searching = false;
       updateSearchUi();
-      await queueRenderPage(pageNum);
+      await refreshSearchLayerForCurrentPage();
       return;
     }
 
@@ -688,7 +768,7 @@ async function main(): Promise<void> {
         activeSearchMatchIndex = -1;
         updateSearchUi();
         setStatus("No matches found");
-        await queueRenderPage(pageNum);
+        await refreshSearchLayerForCurrentPage();
         return;
       }
 
@@ -699,7 +779,11 @@ async function main(): Promise<void> {
       const active = matches[activeSearchMatchIndex];
       updateSearchUi();
 
-      await queueRenderPage(active.page);
+      if (active.page === pageNum) {
+        await refreshSearchLayerForCurrentPage();
+      } else {
+        await queueRenderPage(active.page);
+      }
       setStatus("Ready");
     } catch (error) {
       if (token !== searchToken) {
@@ -709,7 +793,7 @@ async function main(): Promise<void> {
       searchMatches = [];
       activeSearchMatchIndex = -1;
       setStatus("Search failed");
-      await queueRenderPage(pageNum);
+      await refreshSearchLayerForCurrentPage();
     } finally {
       if (token === searchToken) {
         searching = false;
@@ -852,6 +936,10 @@ async function main(): Promise<void> {
 
     pdfDoc = await loadingTask.promise;
     pageTextCache.clear();
+    lastRenderedPage = null;
+    lastRenderedViewport = null;
+    lastRenderedPageNum = 0;
+    lastRenderedScale = 0;
     pageNum = 1;
     updateControls();
     void buildThumbnails();
