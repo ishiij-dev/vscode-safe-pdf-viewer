@@ -4,19 +4,32 @@ interface SafePdfViewerConfig {
   pdfUrl: string;
 }
 
+interface LinkOpenMessage {
+  type: "openExternalLink";
+  url: string;
+}
+
 export {};
 
 interface PdfViewport {
   width: number;
   height: number;
+  convertToViewportRectangle(rect: number[]): number[];
 }
 
 interface PdfRenderResult {
   promise: Promise<void>;
 }
 
+interface PdfAnnotation {
+  url?: string;
+  unsafeUrl?: string;
+  rect?: number[];
+}
+
 interface PdfPage {
   getViewport(options: { scale: number }): PdfViewport;
+  getAnnotations(options?: { intent?: string }): Promise<PdfAnnotation[]>;
   render(options: {
     canvasContext: CanvasRenderingContext2D;
     viewport: PdfViewport;
@@ -31,7 +44,13 @@ interface PdfDocument {
 declare global {
   interface Window {
     safePdfViewerConfig?: SafePdfViewerConfig;
+    acquireVsCodeApi?: () => { postMessage(message: LinkOpenMessage): void };
   }
+}
+
+function normalizeExternalUrl(annotation: PdfAnnotation): string | null {
+  const url = (annotation.url ?? annotation.unsafeUrl ?? "").trim();
+  return url.length > 0 ? url : null;
 }
 
 async function main(): Promise<void> {
@@ -40,12 +59,19 @@ async function main(): Promise<void> {
     return;
   }
 
+  const vscodeApi = window.acquireVsCodeApi?.();
   const pdfjsLib = await import(config.pdfJsUrl);
   pdfjsLib.GlobalWorkerOptions.workerSrc = config.workerUrl;
 
   const canvas = document.getElementById(
     "pdfCanvas",
   ) as HTMLCanvasElement | null;
+  const pageStage = document.getElementById(
+    "pageStage",
+  ) as HTMLDivElement | null;
+  const linkLayer = document.getElementById(
+    "linkLayer",
+  ) as HTMLDivElement | null;
   const context = canvas?.getContext("2d", { alpha: false }) ?? null;
   const pageEl = document.getElementById("page");
   const statusEl = document.getElementById("status");
@@ -82,8 +108,51 @@ async function main(): Promise<void> {
     if (zoomOutBtn) zoomOutBtn.disabled = rendering;
   };
 
+  const renderLinkLayer = async (
+    page: PdfPage,
+    viewport: PdfViewport,
+  ): Promise<void> => {
+    if (!linkLayer) {
+      return;
+    }
+
+    linkLayer.replaceChildren();
+
+    const annotations = await page.getAnnotations({ intent: "display" });
+    for (const annotation of annotations) {
+      const url = normalizeExternalUrl(annotation);
+      if (!url || !annotation.rect || annotation.rect.length !== 4) {
+        continue;
+      }
+
+      const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(
+        annotation.rect,
+      );
+
+      const anchor = document.createElement("a");
+      anchor.className = "link-hit";
+      anchor.href = url;
+      anchor.title = url;
+      anchor.style.left = `${Math.min(x1, x2)}px`;
+      anchor.style.top = `${Math.min(y1, y2)}px`;
+      anchor.style.width = `${Math.abs(x2 - x1)}px`;
+      anchor.style.height = `${Math.abs(y2 - y1)}px`;
+      anchor.addEventListener("click", (event) => {
+        event.preventDefault();
+        if (vscodeApi) {
+          vscodeApi.postMessage({ type: "openExternalLink", url });
+          return;
+        }
+
+        void window.open(url, "_blank", "noopener,noreferrer");
+      });
+
+      linkLayer.append(anchor);
+    }
+  };
+
   const renderPage = async (num: number): Promise<void> => {
-    if (!pdfDoc || !context || !canvas) {
+    if (!pdfDoc || !context || !canvas || !pageStage || !linkLayer) {
       return;
     }
 
@@ -95,11 +164,17 @@ async function main(): Promise<void> {
     const viewport = page.getViewport({ scale });
     canvas.width = Math.floor(viewport.width);
     canvas.height = Math.floor(viewport.height);
+    pageStage.style.width = `${canvas.width}px`;
+    pageStage.style.height = `${canvas.height}px`;
+    linkLayer.style.width = `${canvas.width}px`;
+    linkLayer.style.height = `${canvas.height}px`;
 
     await page.render({
       canvasContext: context,
       viewport,
     }).promise;
+
+    await renderLinkLayer(page, viewport);
 
     rendering = false;
     updateControls();

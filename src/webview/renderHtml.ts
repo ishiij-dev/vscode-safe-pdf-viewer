@@ -106,11 +106,33 @@ export function renderPdfViewerHtml(
       padding: 14px;
     }
 
-    canvas {
+    .page-stage {
+      position: relative;
       box-shadow: 0 0 0 1px #444, 0 10px 30px rgba(0, 0, 0, 0.35);
       background: #fff;
-      max-width: 100%;
-      height: auto;
+    }
+
+    canvas {
+      display: block;
+      background: #fff;
+    }
+
+    .link-layer {
+      position: absolute;
+      inset: 0;
+    }
+
+    .link-hit {
+      position: absolute;
+      display: block;
+      cursor: pointer;
+      text-decoration: none;
+      background: transparent;
+    }
+
+    .link-hit:hover {
+      outline: 1px dashed rgba(86, 156, 214, 0.8);
+      outline-offset: -1px;
     }
 
     .status {
@@ -134,7 +156,10 @@ export function renderPdfViewerHtml(
       <div class="meta" title="${escapeHtml(pdfUri.fsPath)}">${escapeHtml(pdfUri.fsPath)}</div>
     </div>
     <div class="viewer">
-      <canvas id="pdfCanvas"></canvas>
+      <div id="pageStage" class="page-stage">
+        <canvas id="pdfCanvas"></canvas>
+        <div id="linkLayer" class="link-layer"></div>
+      </div>
     </div>
     <div id="status" class="status">Loading PDF...</div>
   </div>
