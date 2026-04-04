@@ -15,6 +15,9 @@ type PackageJson = {
   contributes?: {
     customEditors?: Array<{ viewType: string }>;
     commands?: Array<{ command: string }>;
+    configuration?: {
+      properties?: Record<string, { default?: string; enum?: string[] }>;
+    };
   };
 };
 
@@ -38,6 +41,21 @@ describe("extension manifest smoke", () => {
       ),
       true,
     );
+  });
+
+  it("has external link policy configuration", () => {
+    const packageJsonPath = path.join(process.cwd(), "package.json");
+    const pkg = JSON.parse(
+      fs.readFileSync(packageJsonPath, "utf8"),
+    ) as PackageJson;
+
+    const policySetting =
+      pkg.contributes?.configuration?.properties?.[
+        "safePdfViewer.security.externalLinkPolicy"
+      ];
+
+    assert.deepEqual(policySetting?.enum, ["allow", "confirm", "block"]);
+    assert.equal(policySetting?.default, "confirm");
   });
 
   it("has marketplace metadata", () => {
