@@ -1,7 +1,11 @@
-import * as vscode from 'vscode';
-import { SafePdfViewerProvider } from './provider/SafePdfViewerProvider';
-import { COMMAND_OPEN_DEFAULT, COMMAND_OPEN_EXTERNAL, VIEW_TYPE } from './protocol/constants';
-import { isLocalPdfFile } from './protocol/uri';
+import * as vscode from "vscode";
+import {
+  COMMAND_OPEN_DEFAULT,
+  COMMAND_OPEN_EXTERNAL,
+  VIEW_TYPE,
+} from "./protocol/constants";
+import { isLocalPdfFile } from "./protocol/uri";
+import { SafePdfViewerProvider } from "./provider/SafePdfViewerProvider";
 
 export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
@@ -10,9 +14,9 @@ export function activate(context: vscode.ExtensionContext): void {
       new SafePdfViewerProvider(context),
       {
         webviewOptions: { retainContextWhenHidden: true },
-        supportsMultipleEditorsPerDocument: true
-      }
-    )
+        supportsMultipleEditorsPerDocument: true,
+      },
+    ),
   );
 
   context.subscriptions.push(
@@ -20,12 +24,16 @@ export function activate(context: vscode.ExtensionContext): void {
       const target = vscode.window.activeTextEditor?.document.uri;
 
       if (!isLocalPdfFile(target)) {
-        void vscode.window.showWarningMessage('Open a local .pdf file first.');
+        void vscode.window.showWarningMessage("Open a local .pdf file first.");
         return;
       }
 
-      await vscode.commands.executeCommand('vscode.openWith', target, VIEW_TYPE);
-    })
+      await vscode.commands.executeCommand(
+        "vscode.openWith",
+        target,
+        VIEW_TYPE,
+      );
+    }),
   );
 
   context.subscriptions.push(
@@ -33,12 +41,12 @@ export function activate(context: vscode.ExtensionContext): void {
       const target = vscode.window.activeTextEditor?.document.uri;
 
       if (!isLocalPdfFile(target)) {
-        void vscode.window.showWarningMessage('Open a local .pdf file first.');
+        void vscode.window.showWarningMessage("Open a local .pdf file first.");
         return;
       }
 
       await vscode.env.openExternal(target);
-    })
+    }),
   );
 }
 

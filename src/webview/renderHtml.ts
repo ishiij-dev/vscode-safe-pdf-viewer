@@ -1,30 +1,36 @@
-import * as vscode from 'vscode';
-import { buildWebviewCsp } from '../security/csp';
-import { escapeHtml } from '../security/escapeHtml';
-import { createNonce } from '../security/nonce';
-import { buildViewerScript } from './viewerScript';
+import * as vscode from "vscode";
+import { buildWebviewCsp } from "../security/csp";
+import { escapeHtml } from "../security/escapeHtml";
+import { createNonce } from "../security/nonce";
 
 export function renderPdfViewerHtml(
   webview: vscode.Webview,
   extensionUri: vscode.Uri,
-  pdfUri: vscode.Uri
+  pdfUri: vscode.Uri,
 ): string {
   const nonce = createNonce();
   const csp = buildWebviewCsp(webview, nonce);
 
   const pdfSrc = webview.asWebviewUri(pdfUri).toString();
   const pdfJs = webview
-    .asWebviewUri(vscode.Uri.joinPath(extensionUri, 'node_modules', 'pdfjs-dist', 'legacy', 'build', 'pdf.mjs'))
+    .asWebviewUri(
+      vscode.Uri.joinPath(extensionUri, "media", "vendor", "pdfjs", "pdf.mjs"),
+    )
     .toString();
   const workerJs = webview
-    .asWebviewUri(vscode.Uri.joinPath(extensionUri, 'node_modules', 'pdfjs-dist', 'legacy', 'build', 'pdf.worker.mjs'))
+    .asWebviewUri(
+      vscode.Uri.joinPath(
+        extensionUri,
+        "media",
+        "vendor",
+        "pdfjs",
+        "pdf.worker.mjs",
+      ),
+    )
     .toString();
-
-  const script = buildViewerScript({
-    pdfJsUri: pdfJs,
-    workerJsUri: workerJs,
-    pdfFileUri: pdfSrc
-  });
+  const viewerJs = webview
+    .asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "viewer.js"))
+    .toString();
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -133,9 +139,14 @@ export function renderPdfViewerHtml(
     <div id="status" class="status">Loading PDF...</div>
   </div>
 
-  <script nonce="${nonce}" type="module">
-${script}
+  <script nonce="${nonce}">
+    window.safePdfViewerConfig = {
+      pdfJsUrl: "${pdfJs}",
+      workerUrl: "${workerJs}",
+      pdfUrl: "${pdfSrc}"
+    };
   </script>
+  <script nonce="${nonce}" src="${viewerJs}"></script>
 </body>
 </html>`;
 }
