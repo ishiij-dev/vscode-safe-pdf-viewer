@@ -145,6 +145,34 @@ export function renderPdfViewerHtml(
       color: #bdbdbd;
     }
 
+    @media (max-width: 960px) {
+      .content {
+        grid-template-columns: 128px 1fr;
+      }
+
+      .thumbs {
+        padding: 8px 6px;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .content {
+        grid-template-columns: 92px 1fr;
+      }
+
+      .thumb-item {
+        padding: 4px;
+      }
+
+      .thumb-label {
+        display: none;
+      }
+
+      .viewer {
+        padding: 8px;
+      }
+    }
+
     .viewer {
       overflow: auto;
       display: grid;

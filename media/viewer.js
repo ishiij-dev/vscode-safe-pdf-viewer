@@ -41,6 +41,7 @@
     let scale = 1.1;
     let rendering = false;
     let pendingPage = null;
+    let thumbObserver = null;
     const setStatus = (message) => {
       if (statusEl) {
         statusEl.textContent = message;
@@ -67,28 +68,30 @@
       if (!pdfDoc || !thumbList) {
         return;
       }
+      const doc = pdfDoc;
+      thumbObserver?.disconnect();
+      thumbObserver = null;
       thumbList.replaceChildren();
       const maxThumbWidth = 140;
-      for (let pageIndex = 1; pageIndex <= pdfDoc.numPages; pageIndex += 1) {
-        const item = document.createElement("button");
-        item.type = "button";
-        item.className = "thumb-item";
-        item.dataset.page = String(pageIndex);
-        item.addEventListener("click", async () => {
-          await queueRenderPage(pageIndex);
-        });
-        const previewCanvas = document.createElement("canvas");
-        const label = document.createElement("div");
-        label.className = "thumb-label";
-        label.textContent = `Page ${pageIndex}`;
-        item.append(previewCanvas, label);
-        thumbList.append(item);
+      const renderScaleCap = doc.numPages > 80 ? 0.18 : doc.numPages > 40 ? 0.22 : 0.25;
+      const renderingPages = /* @__PURE__ */ new Set();
+      const renderThumbnailForItem = async (item, pageIndex) => {
+        if (item.dataset.rendered === "true" || renderingPages.has(pageIndex)) {
+          return;
+        }
+        renderingPages.add(pageIndex);
+        const previewCanvas = item.querySelector("canvas");
+        const label = item.querySelector(".thumb-label");
+        if (!(previewCanvas instanceof HTMLCanvasElement) || !label) {
+          renderingPages.delete(pageIndex);
+          return;
+        }
         try {
-          const thumbPage = await pdfDoc.getPage(pageIndex);
+          const thumbPage = await doc.getPage(pageIndex);
           const baseViewport = thumbPage.getViewport({ scale: 1 });
           const thumbScale = maxThumbWidth / Math.max(1, baseViewport.width);
           const thumbViewport = thumbPage.getViewport({
-            scale: Math.min(0.25, thumbScale)
+            scale: Math.min(renderScaleCap, thumbScale)
           });
           previewCanvas.width = Math.floor(thumbViewport.width);
           previewCanvas.height = Math.floor(thumbViewport.height);
@@ -103,10 +106,60 @@
           }
         } catch {
           label.textContent = `Page ${pageIndex} (preview failed)`;
+        } finally {
+          item.dataset.rendered = "true";
+          renderingPages.delete(pageIndex);
         }
-        updateControls();
-        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      if (typeof IntersectionObserver !== "undefined") {
+        thumbObserver = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) {
+                continue;
+              }
+              const item = entry.target;
+              if (!(item instanceof HTMLButtonElement)) {
+                continue;
+              }
+              const itemPage = Number(item.dataset.page ?? "0");
+              if (itemPage > 0) {
+                void renderThumbnailForItem(item, itemPage);
+              }
+            }
+          },
+          {
+            root: thumbList,
+            rootMargin: "240px 0px"
+          }
+        );
       }
+      for (let pageIndex = 1; pageIndex <= doc.numPages; pageIndex += 1) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "thumb-item";
+        item.dataset.page = String(pageIndex);
+        item.dataset.rendered = "false";
+        item.addEventListener("click", async () => {
+          await queueRenderPage(pageIndex);
+        });
+        const previewCanvas = document.createElement("canvas");
+        const label = document.createElement("div");
+        label.className = "thumb-label";
+        label.textContent = `Page ${pageIndex}`;
+        item.append(previewCanvas, label);
+        thumbList.append(item);
+        if (thumbObserver) {
+          thumbObserver.observe(item);
+        } else {
+          await renderThumbnailForItem(item, pageIndex);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        if (pageIndex <= 8) {
+          void renderThumbnailForItem(item, pageIndex);
+        }
+      }
+      updateControls();
     };
     const renderLinkLayer = async (page, viewport) => {
       if (!linkLayer) {
