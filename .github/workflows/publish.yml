@@ -22,12 +22,12 @@ jobs:
       - run: npm ci
 
       - name: Publish to VS Code Marketplace
-        run: npx vsce publish
+        run: npx --no-install vsce publish
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
       - name: Publish to OpenVSX Registry
-        run: npx ovsx publish --pat "$OVSX_PAT"
+        run: npx --no-install ovsx publish --pat "$OVSX_PAT"
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
 

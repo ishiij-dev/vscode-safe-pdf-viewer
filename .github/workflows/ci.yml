@@ -58,3 +58,6 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Verify generated assets are committed
+        run: git diff --exit-code -- dist/ media/
