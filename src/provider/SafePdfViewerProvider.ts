@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import {
   EXTERNAL_LINK_POLICY_SETTING,
   getExternalLinkPolicy,
+  isAllowedExternalScheme,
   isDangerousExternalScheme,
   shouldOpenExternalLink,
 } from "../security/externalLinkPolicy";
@@ -71,6 +72,13 @@ export class SafePdfViewerProvider
         if (isDangerousExternalScheme(target)) {
           void vscode.window.showWarningMessage(
             `Blocked dangerous URL scheme: ${target.scheme}`,
+          );
+          return;
+        }
+
+        if (!isAllowedExternalScheme(target)) {
+          void vscode.window.showWarningMessage(
+            `Blocked unsupported URL scheme: ${target.scheme}`,
           );
           return;
         }
