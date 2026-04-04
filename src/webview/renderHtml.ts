@@ -231,7 +231,7 @@ export function renderPdfViewerHtml(
       <div class="meta" title="${escapeHtml(pdfUri.fsPath)}">${escapeHtml(pdfUri.fsPath)}</div>
     </div>
     <div class="content">
-      <aside class="thumbs" aria-label="Page thumbnails">
+      <aside id="thumbsPane" class="thumbs" aria-label="Page thumbnails">
         <div id="thumbList" class="thumb-list"></div>
       </aside>
       <div class="viewer">

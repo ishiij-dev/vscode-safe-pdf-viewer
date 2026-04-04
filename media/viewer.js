@@ -25,6 +25,7 @@
     const thumbList = document.getElementById(
       "thumbList"
     );
+    const thumbsPane = document.getElementById("thumbsPane");
     const context = canvas?.getContext("2d", { alpha: false }) ?? null;
     const pageEl = document.getElementById("page");
     const statusEl = document.getElementById("status");
@@ -129,7 +130,7 @@
             }
           },
           {
-            root: thumbList,
+            root: thumbsPane,
             rootMargin: "240px 0px"
           }
         );

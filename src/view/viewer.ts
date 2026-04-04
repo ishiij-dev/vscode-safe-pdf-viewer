@@ -75,6 +75,7 @@ async function main(): Promise<void> {
   const thumbList = document.getElementById(
     "thumbList",
   ) as HTMLDivElement | null;
+  const thumbsPane = document.getElementById("thumbsPane");
   const context = canvas?.getContext("2d", { alpha: false }) ?? null;
   const pageEl = document.getElementById("page");
   const statusEl = document.getElementById("status");
@@ -199,7 +200,7 @@ async function main(): Promise<void> {
           }
         },
         {
-          root: thumbList,
+          root: thumbsPane,
           rootMargin: "240px 0px",
         },
       );
