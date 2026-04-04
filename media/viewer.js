@@ -28,6 +28,9 @@
     const searchLayer = document.getElementById(
       "searchLayer"
     );
+    const viewerPane = document.getElementById(
+      "viewerPane"
+    );
     const thumbList = document.getElementById(
       "thumbList"
     );
@@ -64,6 +67,9 @@
     let activeSearchMatchIndex = -1;
     let searchToken = 0;
     let searching = false;
+    let pendingPageAlign = null;
+    let wheelDeltaAccumulator = 0;
+    let lastWheelPageSwitchAt = 0;
     const pageTextCache = /* @__PURE__ */ new Map();
     const setStatus = (message) => {
       if (statusEl) {
@@ -112,6 +118,15 @@
         });
       }
       updateSearchUi();
+    };
+    const normalizeWheelDelta = (event) => {
+      if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+        return event.deltaY * 16;
+      }
+      if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE && viewerPane) {
+        return event.deltaY * viewerPane.clientHeight;
+      }
+      return event.deltaY;
     };
     const getPageTextEntries = async (doc, pageIndex) => {
       const cached = pageTextCache.get(pageIndex);
@@ -330,47 +345,80 @@
         searchLayer.append(hit);
       });
     };
-    const renderPage = async (num) => {
+    const renderPage = async (num, align) => {
       if (!pdfDoc || !context || !canvas || !pageStage || !linkLayer || !searchLayer) {
         return;
       }
       rendering = true;
       updateControls();
       setStatus(`Rendering page ${num}...`);
-      const doc = pdfDoc;
-      const page = await doc.getPage(num);
-      const viewport = page.getViewport({ scale });
-      canvas.width = Math.floor(viewport.width);
-      canvas.height = Math.floor(viewport.height);
-      pageStage.style.width = `${canvas.width}px`;
-      pageStage.style.height = `${canvas.height}px`;
-      linkLayer.style.width = `${canvas.width}px`;
-      linkLayer.style.height = `${canvas.height}px`;
-      searchLayer.style.width = `${canvas.width}px`;
-      searchLayer.style.height = `${canvas.height}px`;
-      await page.render({
-        canvasContext: context,
-        viewport
-      }).promise;
-      await renderSearchLayer(doc, viewport, num);
-      await renderLinkLayer(page, viewport);
-      rendering = false;
-      updateControls();
-      setStatus("Ready");
-      if (pendingPage !== null) {
-        const next = pendingPage;
-        pendingPage = null;
-        await queueRenderPage(next);
+      let queuedPage = null;
+      let queuedAlign = null;
+      try {
+        const doc = pdfDoc;
+        const page = await doc.getPage(num);
+        const viewport = page.getViewport({ scale });
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        pageStage.style.width = `${canvas.width}px`;
+        pageStage.style.height = `${canvas.height}px`;
+        linkLayer.style.width = `${canvas.width}px`;
+        linkLayer.style.height = `${canvas.height}px`;
+        searchLayer.style.width = `${canvas.width}px`;
+        searchLayer.style.height = `${canvas.height}px`;
+        await page.render({
+          canvasContext: context,
+          viewport
+        }).promise;
+        await renderSearchLayer(doc, viewport, num);
+        await renderLinkLayer(page, viewport);
+        if (viewerPane) {
+          if (align === "top") {
+            viewerPane.scrollTop = 0;
+          } else if (align === "bottom") {
+            viewerPane.scrollTop = Math.max(
+              0,
+              viewerPane.scrollHeight - viewerPane.clientHeight
+            );
+          }
+        }
+        setStatus("Ready");
+      } catch (error) {
+        console.error(error);
+        setStatus(`Failed to render page ${num}`);
+      } finally {
+        rendering = false;
+        updateControls();
+        if (pendingPage !== null) {
+          queuedPage = pendingPage;
+          queuedAlign = pendingPageAlign;
+          pendingPage = null;
+          pendingPageAlign = null;
+        }
+      }
+      if (queuedPage !== null) {
+        await queueRenderPage(queuedPage, queuedAlign);
       }
     };
-    const queueRenderPage = async (num) => {
+    const queueRenderPage = async (num, align = null) => {
+      pendingPageAlign = align;
       if (rendering) {
         pendingPage = num;
         return;
       }
       pageNum = num;
       updateControls();
-      await renderPage(num);
+      await renderPage(num, align);
+    };
+    const movePageByWheel = async (delta) => {
+      if (!pdfDoc || delta === 0) {
+        return;
+      }
+      const nextPage = pageNum + delta;
+      if (nextPage < 1 || nextPage > pdfDoc.numPages) {
+        return;
+      }
+      await queueRenderPage(nextPage, delta > 0 ? "top" : "bottom");
     };
     const moveSearchMatch = async (delta) => {
       if (searching || searchMatches.length === 0) {
@@ -476,6 +524,35 @@
         searchInput.select();
       }
     });
+    if (viewerPane) {
+      viewerPane.addEventListener(
+        "wheel",
+        (event) => {
+          if (!pdfDoc || event.ctrlKey) {
+            return;
+          }
+          const atTop = viewerPane.scrollTop <= 1;
+          const atBottom = viewerPane.scrollTop + viewerPane.clientHeight >= viewerPane.scrollHeight - 1;
+          const deltaY = normalizeWheelDelta(event);
+          if (deltaY < 0 && !atTop || deltaY > 0 && !atBottom) {
+            return;
+          }
+          event.preventDefault();
+          wheelDeltaAccumulator += deltaY;
+          const now = Date.now();
+          const switchThreshold = 120;
+          const cooldownMs = 90;
+          if (Math.abs(wheelDeltaAccumulator) < switchThreshold || now - lastWheelPageSwitchAt < cooldownMs) {
+            return;
+          }
+          const direction = wheelDeltaAccumulator > 0 ? 1 : -1;
+          wheelDeltaAccumulator = 0;
+          lastWheelPageSwitchAt = now;
+          void movePageByWheel(direction);
+        },
+        { passive: false }
+      );
+    }
     try {
       const loadingTask = pdfjsLib.getDocument({
         url: config.pdfUrl,
@@ -488,7 +565,7 @@
       pageNum = 1;
       updateControls();
       void buildThumbnails();
-      await renderPage(pageNum);
+      await renderPage(pageNum, null);
     } catch (error) {
       console.error(error);
       setStatus("Failed to load PDF. Open externally if needed.");

@@ -199,6 +199,7 @@ export function renderPdfViewerHtml(
       place-items: start center;
       background: #1e1e1e;
       padding: 14px;
+      overscroll-behavior: contain;
     }
 
     .page-stage {
@@ -276,7 +277,7 @@ export function renderPdfViewerHtml(
       <aside id="thumbsPane" class="thumbs" aria-label="Page thumbnails">
         <div id="thumbList" class="thumb-list"></div>
       </aside>
-      <div class="viewer">
+      <div id="viewerPane" class="viewer">
         <div id="pageStage" class="page-stage">
           <canvas id="pdfCanvas"></canvas>
           <div id="searchLayer" class="search-layer"></div>
