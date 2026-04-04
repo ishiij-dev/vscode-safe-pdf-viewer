@@ -4,12 +4,12 @@ interface SafePdfViewerConfig {
   pdfUrl: string;
 }
 
+import { resolveReaderShortcut } from "./keyboardShortcuts";
+
 interface LinkOpenMessage {
   type: "openExternalLink";
   url: string;
 }
-
-export {};
 
 interface PdfViewport {
   width: number;
@@ -758,55 +758,47 @@ async function main(): Promise<void> {
   });
 
   window.addEventListener("keydown", (event) => {
-    const modifier = event.metaKey || event.ctrlKey;
-    if (modifier && event.key.toLowerCase() === "f" && searchInput) {
+    const action = resolveReaderShortcut({
+      key: event.key,
+      code: event.code,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey,
+      targetIsEditable: isEditableTarget(event.target),
+    });
+
+    if (action.type === "none") {
+      return;
+    }
+
+    if (action.type === "focusSearch") {
+      if (!searchInput) {
+        return;
+      }
       event.preventDefault();
       searchInput.focus();
       searchInput.select();
       return;
     }
 
-    if (modifier || event.altKey) {
+    event.preventDefault();
+
+    if (action.type === "pageDelta") {
+      void movePageByDelta(action.delta);
       return;
     }
 
-    if (isEditableTarget(event.target)) {
+    if (action.type === "jumpPage") {
+      if (action.target === "first") {
+        void queueRenderPage(1);
+      } else if (pdfDoc) {
+        void queueRenderPage(pdfDoc.numPages);
+      }
       return;
     }
 
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      void movePageByDelta(-1);
-      return;
-    }
-
-    if (event.key === "ArrowRight") {
-      event.preventDefault();
-      void movePageByDelta(1);
-      return;
-    }
-
-    if (event.key === "Home") {
-      event.preventDefault();
-      void queueRenderPage(1);
-      return;
-    }
-
-    if (event.key === "End" && pdfDoc) {
-      event.preventDefault();
-      void queueRenderPage(pdfDoc.numPages);
-      return;
-    }
-
-    if (event.key === "+" || event.key === "=") {
-      event.preventDefault();
-      void zoomByDelta(0.15);
-      return;
-    }
-
-    if (event.key === "-" || event.key === "_") {
-      event.preventDefault();
-      void zoomByDelta(-0.15);
+    if (action.type === "zoomDelta") {
+      void zoomByDelta(action.delta);
     }
   });
 

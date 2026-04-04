@@ -17,6 +17,7 @@ Read-only, security-first PDF viewer for Visual Studio Code.
 - Shortcuts are handled only in the PDF viewer surface.
 - When focus is in input/select/editable fields (for example search box), reader shortcuts are ignored to avoid typing collisions.
 - `Cmd/Ctrl` and `Alt` combinations are not intercepted (except `Cmd/Ctrl+F`) so VS Code and OS bindings keep priority.
+- Zoom-in accepts both `+` and `=` (including `Shift`+`=` and numpad `+`).
 
 ## Commands
 
