@@ -6,6 +6,40 @@ import {
 } from "./protocol/constants";
 import { isLocalPdfFile } from "./protocol/uri";
 import { SafePdfViewerProvider } from "./provider/SafePdfViewerProvider";
+import {
+  EXTERNAL_LINK_POLICY_SETTING,
+  getExternalLinkPolicy,
+} from "./security/externalLinkPolicy";
+
+const OPEN_ACTION = "Open";
+
+async function shouldOpenCurrentPdfExternally(
+  target: vscode.Uri,
+): Promise<boolean> {
+  const policy = getExternalLinkPolicy(vscode.workspace.getConfiguration());
+
+  if (policy === "allow") {
+    return true;
+  }
+
+  if (policy === "block") {
+    void vscode.window.showWarningMessage(
+      `Opening externally is blocked by setting: ${EXTERNAL_LINK_POLICY_SETTING} = block`,
+    );
+    return false;
+  }
+
+  const choice = await vscode.window.showWarningMessage(
+    "Open this PDF in an external application?",
+    {
+      modal: true,
+      detail: target.fsPath,
+    },
+    OPEN_ACTION,
+  );
+
+  return choice === OPEN_ACTION;
+}
 
 export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
@@ -42,6 +76,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
       if (!isLocalPdfFile(target)) {
         void vscode.window.showWarningMessage("Open a local .pdf file first.");
+        return;
+      }
+
+      if (!(await shouldOpenCurrentPdfExternally(target))) {
         return;
       }
 
