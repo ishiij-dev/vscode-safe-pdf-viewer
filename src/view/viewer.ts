@@ -510,7 +510,10 @@ async function main(): Promise<void> {
     });
   };
 
-  const renderPage = async (num: number): Promise<void> => {
+  const renderPage = async (
+    num: number,
+    align: PageAlign | null,
+  ): Promise<void> => {
     if (
       !pdfDoc ||
       !context ||
@@ -527,6 +530,7 @@ async function main(): Promise<void> {
     setStatus(`Rendering page ${num}...`);
 
     let queuedPage: number | null = null;
+    let queuedAlign: PageAlign | null = null;
     try {
       const doc = pdfDoc;
       const page = await doc.getPage(num);
@@ -549,16 +553,15 @@ async function main(): Promise<void> {
       await renderLinkLayer(page, viewport);
 
       if (viewerPane) {
-        if (pendingPageAlign === "top") {
+        if (align === "top") {
           viewerPane.scrollTop = 0;
-        } else if (pendingPageAlign === "bottom") {
+        } else if (align === "bottom") {
           viewerPane.scrollTop = Math.max(
             0,
             viewerPane.scrollHeight - viewerPane.clientHeight,
           );
         }
       }
-      pendingPageAlign = null;
       setStatus("Ready");
     } catch (error) {
       console.error(error);
@@ -568,12 +571,14 @@ async function main(): Promise<void> {
       updateControls();
       if (pendingPage !== null) {
         queuedPage = pendingPage;
+        queuedAlign = pendingPageAlign;
         pendingPage = null;
+        pendingPageAlign = null;
       }
     }
 
     if (queuedPage !== null) {
-      await queueRenderPage(queuedPage);
+      await queueRenderPage(queuedPage, queuedAlign);
     }
   };
 
@@ -589,7 +594,7 @@ async function main(): Promise<void> {
 
     pageNum = num;
     updateControls();
-    await renderPage(num);
+    await renderPage(num, align);
   };
 
   const movePageByWheel = async (delta: number): Promise<void> => {
@@ -780,7 +785,7 @@ async function main(): Promise<void> {
     pageNum = 1;
     updateControls();
     void buildThumbnails();
-    await renderPage(pageNum);
+    await renderPage(pageNum, null);
   } catch (error) {
     console.error(error);
     setStatus("Failed to load PDF. Open externally if needed.");

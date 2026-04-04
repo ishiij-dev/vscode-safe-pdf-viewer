@@ -345,7 +345,7 @@
         searchLayer.append(hit);
       });
     };
-    const renderPage = async (num) => {
+    const renderPage = async (num, align) => {
       if (!pdfDoc || !context || !canvas || !pageStage || !linkLayer || !searchLayer) {
         return;
       }
@@ -353,6 +353,7 @@
       updateControls();
       setStatus(`Rendering page ${num}...`);
       let queuedPage = null;
+      let queuedAlign = null;
       try {
         const doc = pdfDoc;
         const page = await doc.getPage(num);
@@ -372,16 +373,15 @@
         await renderSearchLayer(doc, viewport, num);
         await renderLinkLayer(page, viewport);
         if (viewerPane) {
-          if (pendingPageAlign === "top") {
+          if (align === "top") {
             viewerPane.scrollTop = 0;
-          } else if (pendingPageAlign === "bottom") {
+          } else if (align === "bottom") {
             viewerPane.scrollTop = Math.max(
               0,
               viewerPane.scrollHeight - viewerPane.clientHeight
             );
           }
         }
-        pendingPageAlign = null;
         setStatus("Ready");
       } catch (error) {
         console.error(error);
@@ -391,11 +391,13 @@
         updateControls();
         if (pendingPage !== null) {
           queuedPage = pendingPage;
+          queuedAlign = pendingPageAlign;
           pendingPage = null;
+          pendingPageAlign = null;
         }
       }
       if (queuedPage !== null) {
-        await queueRenderPage(queuedPage);
+        await queueRenderPage(queuedPage, queuedAlign);
       }
     };
     const queueRenderPage = async (num, align = null) => {
@@ -406,7 +408,7 @@
       }
       pageNum = num;
       updateControls();
-      await renderPage(num);
+      await renderPage(num, align);
     };
     const movePageByWheel = async (delta) => {
       if (!pdfDoc || delta === 0) {
@@ -563,7 +565,7 @@
       pageNum = 1;
       updateControls();
       void buildThumbnails();
-      await renderPage(pageNum);
+      await renderPage(pageNum, null);
     } catch (error) {
       console.error(error);
       setStatus("Failed to load PDF. Open externally if needed.");
