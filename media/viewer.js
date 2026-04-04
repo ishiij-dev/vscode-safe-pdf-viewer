@@ -13,7 +13,13 @@
     if (key === "ArrowLeft") {
       return { type: "pageDelta", delta: -1 };
     }
+    if (key === "ArrowUp") {
+      return { type: "pageDelta", delta: -1 };
+    }
     if (key === "ArrowRight") {
+      return { type: "pageDelta", delta: 1 };
+    }
+    if (key === "ArrowDown") {
       return { type: "pageDelta", delta: 1 };
     }
     if (key === "Home") {
@@ -32,6 +38,9 @@
   }
 
   // src/view/viewer.ts
+  var PREFETCH_PAGE_RADIUS = 2;
+  var THUMB_PREFETCH_RADIUS = 2;
+  var SEARCH_TEXT_CACHE_MAX_DISTANCE = 24;
   function normalizeExternalUrl(annotation) {
     const url = (annotation.url ?? annotation.unsafeUrl ?? "").trim();
     return url.length > 0 ? url : null;
@@ -107,6 +116,11 @@
     let pendingPageAlign = null;
     let wheelDeltaAccumulator = 0;
     let lastWheelPageSwitchAt = 0;
+    let lastRenderedViewport = null;
+    let lastRenderedPageNum = 0;
+    let lastRenderedScale = 0;
+    let prefetchThumbWindow = null;
+    let lastFollowedThumbPage = 0;
     const pageTextCache = /* @__PURE__ */ new Map();
     const setStatus = (message) => {
       if (statusEl) {
@@ -149,11 +163,30 @@
       if (zoomOutBtn) zoomOutBtn.disabled = rendering;
       if (thumbList) {
         const items = thumbList.querySelectorAll(".thumb-item");
-        items.forEach((item) => {
+        let activeItem = null;
+        for (let index = 0; index < items.length; index += 1) {
+          const item = items[index];
           const itemPage = Number(item.dataset.page ?? "0");
-          item.classList.toggle("active", itemPage === pageNum);
-        });
+          const isActive = itemPage === pageNum;
+          item.classList.toggle("active", isActive);
+          if (isActive) {
+            activeItem = item;
+          }
+        }
+        if (activeItem && thumbsPane instanceof HTMLElement && lastFollowedThumbPage !== pageNum) {
+          const paneRect = thumbsPane.getBoundingClientRect();
+          const itemRect = activeItem.getBoundingClientRect();
+          const fullyVisible = itemRect.top >= paneRect.top && itemRect.bottom <= paneRect.bottom;
+          if (!fullyVisible) {
+            activeItem.scrollIntoView({
+              block: "nearest",
+              inline: "nearest"
+            });
+          }
+          lastFollowedThumbPage = pageNum;
+        }
       }
+      prefetchThumbWindow?.(pageNum);
       updateSearchUi();
     };
     const normalizeWheelDelta = (event) => {
@@ -203,6 +236,24 @@
       pageTextCache.set(pageIndex, entries);
       return entries;
     };
+    const trimSearchTextCache = (centerPage) => {
+      for (const cachedPage of pageTextCache.keys()) {
+        if (Math.abs(cachedPage - centerPage) > SEARCH_TEXT_CACHE_MAX_DISTANCE) {
+          pageTextCache.delete(cachedPage);
+        }
+      }
+    };
+    const prefetchNearbyPages = (doc, centerPage) => {
+      const from = Math.max(1, centerPage - PREFETCH_PAGE_RADIUS);
+      const to = Math.min(doc.numPages, centerPage + PREFETCH_PAGE_RADIUS);
+      for (let pageIndex = from; pageIndex <= to; pageIndex += 1) {
+        if (pageIndex === centerPage) {
+          continue;
+        }
+        void doc.getPage(pageIndex).catch(() => {
+        });
+      }
+    };
     const buildSearchMatches = async (termLower, token) => {
       if (!pdfDoc) {
         return [];
@@ -229,6 +280,7 @@
       const doc = pdfDoc;
       thumbObserver?.disconnect();
       thumbObserver = null;
+      prefetchThumbWindow = null;
       thumbList.replaceChildren();
       const maxThumbWidth = 140;
       const renderScaleCap = doc.numPages > 80 ? 0.18 : doc.numPages > 40 ? 0.22 : 0.25;
@@ -269,6 +321,20 @@
           renderingPages.delete(pageIndex);
         }
       };
+      const renderThumbnailWindow = (centerPage) => {
+        const from = Math.max(1, centerPage - THUMB_PREFETCH_RADIUS);
+        const to = Math.min(doc.numPages, centerPage + THUMB_PREFETCH_RADIUS);
+        for (let pageIndex = from; pageIndex <= to; pageIndex += 1) {
+          const item = thumbList.querySelector(
+            `.thumb-item[data-page="${pageIndex}"]`
+          );
+          if (!item) {
+            continue;
+          }
+          void renderThumbnailForItem(item, pageIndex);
+        }
+      };
+      prefetchThumbWindow = renderThumbnailWindow;
       if (typeof IntersectionObserver !== "undefined") {
         thumbObserver = new IntersectionObserver(
           (entries) => {
@@ -292,6 +358,7 @@
           }
         );
       }
+      const eagerInitialThumbnails = doc.numPages > 200 ? 2 : doc.numPages > 80 ? 4 : 8;
       for (let pageIndex = 1; pageIndex <= doc.numPages; pageIndex += 1) {
         const item = document.createElement("button");
         item.type = "button";
@@ -313,10 +380,11 @@
           await renderThumbnailForItem(item, pageIndex);
           await new Promise((resolve) => setTimeout(resolve, 0));
         }
-        if (pageIndex <= 8) {
+        if (pageIndex <= eagerInitialThumbnails) {
           void renderThumbnailForItem(item, pageIndex);
         }
       }
+      renderThumbnailWindow(pageNum);
       updateControls();
     };
     const renderLinkLayer = async (page, viewport) => {
@@ -382,6 +450,12 @@
         searchLayer.append(hit);
       });
     };
+    const refreshSearchLayerForCurrentPage = async () => {
+      if (!pdfDoc || !lastRenderedViewport || pageNum !== lastRenderedPageNum) {
+        return;
+      }
+      await renderSearchLayer(pdfDoc, lastRenderedViewport, pageNum);
+    };
     const renderPage = async (num, align) => {
       if (!pdfDoc || !context || !canvas || !pageStage || !linkLayer || !searchLayer) {
         return;
@@ -409,6 +483,11 @@
         }).promise;
         await renderSearchLayer(doc, viewport, num);
         await renderLinkLayer(page, viewport);
+        trimSearchTextCache(num);
+        prefetchNearbyPages(doc, num);
+        lastRenderedViewport = viewport;
+        lastRenderedPageNum = num;
+        lastRenderedScale = scale;
         if (viewerPane) {
           if (align === "top") {
             viewerPane.scrollTop = 0;
@@ -438,6 +517,9 @@
       }
     };
     const queueRenderPage = async (num, align = null) => {
+      if (!rendering && align === null && num === pageNum && num === lastRenderedPageNum && scale === lastRenderedScale && lastRenderedViewport) {
+        return;
+      }
       pendingPageAlign = align;
       if (rendering) {
         pendingPage = num;
@@ -484,7 +566,11 @@
       const next = (base + delta + total) % total;
       activeSearchMatchIndex = next;
       const target = searchMatches[next];
-      await queueRenderPage(target.page);
+      if (target.page === pageNum) {
+        await refreshSearchLayerForCurrentPage();
+      } else {
+        await queueRenderPage(target.page);
+      }
       updateSearchUi();
     };
     const applySearch = async (rawTerm) => {
@@ -497,7 +583,7 @@
         activeSearchMatchIndex = -1;
         searching = false;
         updateSearchUi();
-        await queueRenderPage(pageNum);
+        await refreshSearchLayerForCurrentPage();
         return;
       }
       updateSearchUi();
@@ -513,7 +599,7 @@
           activeSearchMatchIndex = -1;
           updateSearchUi();
           setStatus("No matches found");
-          await queueRenderPage(pageNum);
+          await refreshSearchLayerForCurrentPage();
           return;
         }
         const samePageIndex = matches.findIndex(
@@ -522,7 +608,11 @@
         activeSearchMatchIndex = samePageIndex >= 0 ? samePageIndex : 0;
         const active = matches[activeSearchMatchIndex];
         updateSearchUi();
-        await queueRenderPage(active.page);
+        if (active.page === pageNum) {
+          await refreshSearchLayerForCurrentPage();
+        } else {
+          await queueRenderPage(active.page);
+        }
         setStatus("Ready");
       } catch (error) {
         if (token !== searchToken) {
@@ -532,7 +622,7 @@
         searchMatches = [];
         activeSearchMatchIndex = -1;
         setStatus("Search failed");
-        await queueRenderPage(pageNum);
+        await refreshSearchLayerForCurrentPage();
       } finally {
         if (token === searchToken) {
           searching = false;
@@ -647,6 +737,9 @@
       });
       pdfDoc = await loadingTask.promise;
       pageTextCache.clear();
+      lastRenderedViewport = null;
+      lastRenderedPageNum = 0;
+      lastRenderedScale = 0;
       pageNum = 1;
       updateControls();
       void buildThumbnails();

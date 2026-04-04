@@ -10,7 +10,7 @@ Read-only, security-first PDF viewer for Visual Studio Code.
 - Tight CSP with nonce-based script policy
 - Restrictive `localResourceRoots`
 - Basic controls: previous/next page and zoom in/out
-- Keyboard shortcuts: `ArrowLeft`/`ArrowRight` (page), `Home`/`End` (first/last), `+`/`-` (zoom), `Cmd/Ctrl+F` (search focus)
+- Keyboard shortcuts: `ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown` (page), `Home`/`End` (first/last), `+`/`-` (zoom), `Cmd/Ctrl+F` (search focus)
 
 ## Keyboard Behavior
 
