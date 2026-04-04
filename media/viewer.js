@@ -1,5 +1,36 @@
 "use strict";
 (() => {
+  // src/view/keyboardShortcuts.ts
+  function resolveReaderShortcut(input) {
+    const { key, code, ctrlKey, metaKey, altKey, targetIsEditable } = input;
+    const modifier = ctrlKey || metaKey;
+    if (modifier && key.toLowerCase() === "f") {
+      return { type: "focusSearch" };
+    }
+    if (modifier || altKey || targetIsEditable) {
+      return { type: "none" };
+    }
+    if (key === "ArrowLeft") {
+      return { type: "pageDelta", delta: -1 };
+    }
+    if (key === "ArrowRight") {
+      return { type: "pageDelta", delta: 1 };
+    }
+    if (key === "Home") {
+      return { type: "jumpPage", target: "first" };
+    }
+    if (key === "End") {
+      return { type: "jumpPage", target: "last" };
+    }
+    if (key === "+" || key === "=" || code === "NumpadAdd") {
+      return { type: "zoomDelta", delta: 0.15 };
+    }
+    if (key === "-" || key === "_" || code === "NumpadSubtract") {
+      return { type: "zoomDelta", delta: -0.15 };
+    }
+    return { type: "none" };
+  }
+
   // src/view/viewer.ts
   function normalizeExternalUrl(annotation) {
     const url = (annotation.url ?? annotation.unsafeUrl ?? "").trim();
@@ -7,6 +38,12 @@
   }
   function isPdfTextItem(item) {
     return typeof item.str === "string" && Array.isArray(item.transform) && item.transform.length >= 6;
+  }
+  function isEditableTarget(target) {
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+      return true;
+    }
+    return target instanceof HTMLElement && target.isContentEditable;
   }
   async function main() {
     const config = window.safePdfViewerConfig;
@@ -420,6 +457,24 @@
       }
       await queueRenderPage(nextPage, delta > 0 ? "top" : "bottom");
     };
+    const movePageByDelta = async (delta) => {
+      if (!pdfDoc || delta === 0) {
+        return;
+      }
+      const nextPage = pageNum + delta;
+      if (nextPage < 1 || nextPage > pdfDoc.numPages) {
+        return;
+      }
+      await queueRenderPage(nextPage);
+    };
+    const zoomByDelta = async (delta) => {
+      const nextScale = Math.max(0.5, Math.min(3, scale + delta));
+      if (nextScale === scale) {
+        return;
+      }
+      scale = nextScale;
+      await queueRenderPage(pageNum);
+    };
     const moveSearchMatch = async (delta) => {
       if (searching || searchMatches.length === 0) {
         return;
@@ -517,11 +572,41 @@
       }
     });
     window.addEventListener("keydown", (event) => {
-      const modifier = event.metaKey || event.ctrlKey;
-      if (modifier && event.key.toLowerCase() === "f" && searchInput) {
+      const action = resolveReaderShortcut({
+        key: event.key,
+        code: event.code,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+        targetIsEditable: isEditableTarget(event.target)
+      });
+      if (action.type === "none") {
+        return;
+      }
+      if (action.type === "focusSearch") {
+        if (!searchInput) {
+          return;
+        }
         event.preventDefault();
         searchInput.focus();
         searchInput.select();
+        return;
+      }
+      event.preventDefault();
+      if (action.type === "pageDelta") {
+        void movePageByDelta(action.delta);
+        return;
+      }
+      if (action.type === "jumpPage") {
+        if (action.target === "first") {
+          void queueRenderPage(1);
+        } else if (pdfDoc) {
+          void queueRenderPage(pdfDoc.numPages);
+        }
+        return;
+      }
+      if (action.type === "zoomDelta") {
+        void zoomByDelta(action.delta);
       }
     });
     if (viewerPane) {

@@ -4,12 +4,12 @@ interface SafePdfViewerConfig {
   pdfUrl: string;
 }
 
+import { resolveReaderShortcut } from "./keyboardShortcuts";
+
 interface LinkOpenMessage {
   type: "openExternalLink";
   url: string;
 }
-
-export {};
 
 interface PdfViewport {
   width: number;
@@ -91,6 +91,18 @@ function isPdfTextItem(item: PdfTextItem): item is PdfTextItemWithGeometry {
     Array.isArray(item.transform) &&
     item.transform.length >= 6
   );
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  ) {
+    return true;
+  }
+
+  return target instanceof HTMLElement && target.isContentEditable;
 }
 
 async function main(): Promise<void> {
@@ -610,6 +622,28 @@ async function main(): Promise<void> {
     await queueRenderPage(nextPage, delta > 0 ? "top" : "bottom");
   };
 
+  const movePageByDelta = async (delta: number): Promise<void> => {
+    if (!pdfDoc || delta === 0) {
+      return;
+    }
+
+    const nextPage = pageNum + delta;
+    if (nextPage < 1 || nextPage > pdfDoc.numPages) {
+      return;
+    }
+
+    await queueRenderPage(nextPage);
+  };
+
+  const zoomByDelta = async (delta: number): Promise<void> => {
+    const nextScale = Math.max(0.5, Math.min(3.0, scale + delta));
+    if (nextScale === scale) {
+      return;
+    }
+    scale = nextScale;
+    await queueRenderPage(pageNum);
+  };
+
   const moveSearchMatch = async (delta: number): Promise<void> => {
     if (searching || searchMatches.length === 0) {
       return;
@@ -724,11 +758,47 @@ async function main(): Promise<void> {
   });
 
   window.addEventListener("keydown", (event) => {
-    const modifier = event.metaKey || event.ctrlKey;
-    if (modifier && event.key.toLowerCase() === "f" && searchInput) {
+    const action = resolveReaderShortcut({
+      key: event.key,
+      code: event.code,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey,
+      targetIsEditable: isEditableTarget(event.target),
+    });
+
+    if (action.type === "none") {
+      return;
+    }
+
+    if (action.type === "focusSearch") {
+      if (!searchInput) {
+        return;
+      }
       event.preventDefault();
       searchInput.focus();
       searchInput.select();
+      return;
+    }
+
+    event.preventDefault();
+
+    if (action.type === "pageDelta") {
+      void movePageByDelta(action.delta);
+      return;
+    }
+
+    if (action.type === "jumpPage") {
+      if (action.target === "first") {
+        void queueRenderPage(1);
+      } else if (pdfDoc) {
+        void queueRenderPage(pdfDoc.numPages);
+      }
+      return;
+    }
+
+    if (action.type === "zoomDelta") {
+      void zoomByDelta(action.delta);
     }
   });
 
