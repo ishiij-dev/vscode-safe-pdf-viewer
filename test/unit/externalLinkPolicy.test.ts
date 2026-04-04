@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  EXTERNAL_LINK_POLICY_SETTING,
   getExternalLinkPolicy,
   isDangerousExternalScheme,
   shouldOpenExternalLink,
@@ -13,6 +14,35 @@ describe("security/externalLinkPolicy", () => {
     } as never;
 
     assert.equal(getExternalLinkPolicy(configuration), "confirm");
+  });
+
+  it("returns configured allow policy", () => {
+    const configuration = {
+      get: (_key: string, _defaultValue: string): string => "allow",
+    } as never;
+
+    assert.equal(getExternalLinkPolicy(configuration), "allow");
+  });
+
+  it("returns configured block policy", () => {
+    const configuration = {
+      get: (_key: string, _defaultValue: string): string => "block",
+    } as never;
+
+    assert.equal(getExternalLinkPolicy(configuration), "block");
+  });
+
+  it("falls back to confirm for unexpected values", () => {
+    let requestedKey = "";
+    const configuration = {
+      get: (key: string, _defaultValue: string): string => {
+        requestedKey = key;
+        return "unexpected-value";
+      },
+    } as never;
+
+    assert.equal(getExternalLinkPolicy(configuration), "confirm");
+    assert.equal(requestedKey, EXTERNAL_LINK_POLICY_SETTING);
   });
 
   it("detects dangerous schemes", () => {

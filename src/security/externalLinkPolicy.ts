@@ -6,6 +6,11 @@ export const EXTERNAL_LINK_POLICY_SETTING =
   "safePdfViewer.security.externalLinkPolicy";
 
 const DANGEROUS_SCHEMES = new Set(["javascript", "data", "file"]);
+const VALID_POLICIES = new Set<ExternalLinkPolicy>([
+  "allow",
+  "confirm",
+  "block",
+]);
 
 export function isDangerousExternalScheme(uri: vscode.Uri): boolean {
   return DANGEROUS_SCHEMES.has(uri.scheme.toLowerCase());
@@ -14,10 +19,16 @@ export function isDangerousExternalScheme(uri: vscode.Uri): boolean {
 export function getExternalLinkPolicy(
   configuration: vscode.WorkspaceConfiguration,
 ): ExternalLinkPolicy {
-  return configuration.get<ExternalLinkPolicy>(
-    "security.externalLinkPolicy",
+  const rawValue = configuration.get<string>(
+    EXTERNAL_LINK_POLICY_SETTING,
     "confirm",
   );
+
+  if (VALID_POLICIES.has(rawValue as ExternalLinkPolicy)) {
+    return rawValue as ExternalLinkPolicy;
+  }
+
+  return "confirm";
 }
 
 export async function shouldOpenExternalLink(options: {
