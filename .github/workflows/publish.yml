@@ -2,11 +2,17 @@ name: Publish
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.2.0)"
+        required: true
+        type: string
   push:
     tags: ['v*']
 
 jobs:
   publish:
+    if: github.event_name == 'push' || startsWith(github.event.inputs.tag, 'v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -14,6 +20,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
 
       - uses: actions/setup-node@v6
         with:
@@ -37,8 +45,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
-            echo "Release ${{ github.ref_name }} already exists. Skipping creation."
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG_NAME="${{ github.event.inputs.tag }}"
+          fi
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "Release $TAG_NAME already exists. Skipping creation."
           else
-            gh release create "${{ github.ref_name }}" --generate-notes
+            gh release create "$TAG_NAME" --generate-notes
           fi
