@@ -72,6 +72,9 @@ async function main(): Promise<void> {
   const linkLayer = document.getElementById(
     "linkLayer",
   ) as HTMLDivElement | null;
+  const thumbList = document.getElementById(
+    "thumbList",
+  ) as HTMLDivElement | null;
   const context = canvas?.getContext("2d", { alpha: false }) ?? null;
   const pageEl = document.getElementById("page");
   const statusEl = document.getElementById("status");
@@ -106,6 +109,67 @@ async function main(): Promise<void> {
     if (nextBtn) nextBtn.disabled = pageNum >= total || rendering;
     if (zoomInBtn) zoomInBtn.disabled = rendering;
     if (zoomOutBtn) zoomOutBtn.disabled = rendering;
+
+    if (thumbList) {
+      const items =
+        thumbList.querySelectorAll<HTMLButtonElement>(".thumb-item");
+      items.forEach((item) => {
+        const itemPage = Number(item.dataset.page ?? "0");
+        item.classList.toggle("active", itemPage === pageNum);
+      });
+    }
+  };
+
+  const buildThumbnails = async (): Promise<void> => {
+    if (!pdfDoc || !thumbList) {
+      return;
+    }
+
+    thumbList.replaceChildren();
+    const maxThumbWidth = 140;
+
+    for (let pageIndex = 1; pageIndex <= pdfDoc.numPages; pageIndex += 1) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "thumb-item";
+      item.dataset.page = String(pageIndex);
+      item.addEventListener("click", async () => {
+        await queueRenderPage(pageIndex);
+      });
+
+      const previewCanvas = document.createElement("canvas");
+      const label = document.createElement("div");
+      label.className = "thumb-label";
+      label.textContent = `Page ${pageIndex}`;
+      item.append(previewCanvas, label);
+      thumbList.append(item);
+
+      try {
+        const thumbPage = await pdfDoc.getPage(pageIndex);
+        const baseViewport = thumbPage.getViewport({ scale: 1 });
+        const thumbScale = maxThumbWidth / Math.max(1, baseViewport.width);
+        const thumbViewport = thumbPage.getViewport({
+          scale: Math.min(0.25, thumbScale),
+        });
+        previewCanvas.width = Math.floor(thumbViewport.width);
+        previewCanvas.height = Math.floor(thumbViewport.height);
+
+        const thumbContext = previewCanvas.getContext("2d", { alpha: false });
+        if (thumbContext) {
+          await thumbPage.render({
+            canvasContext: thumbContext,
+            viewport: thumbViewport,
+          }).promise;
+        } else {
+          label.textContent = `Page ${pageIndex} (preview unavailable)`;
+        }
+      } catch {
+        label.textContent = `Page ${pageIndex} (preview failed)`;
+      }
+
+      updateControls();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
   };
 
   const renderLinkLayer = async (
@@ -229,6 +293,7 @@ async function main(): Promise<void> {
     pdfDoc = await loadingTask.promise;
     pageNum = 1;
     updateControls();
+    void buildThumbnails();
     await renderPage(pageNum);
   } catch (error) {
     console.error(error);

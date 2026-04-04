@@ -98,6 +98,53 @@ export function renderPdfViewerHtml(
       white-space: nowrap;
     }
 
+    .content {
+      display: grid;
+      grid-template-columns: 168px 1fr;
+      min-height: 0;
+    }
+
+    .thumbs {
+      overflow: auto;
+      border-right: 1px solid #3a3a3a;
+      background: #202021;
+      padding: 10px 8px;
+    }
+
+    .thumb-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .thumb-item {
+      border: 1px solid #3a3a3a;
+      background: #2a2a2b;
+      border-radius: 8px;
+      padding: 6px;
+      color: #d4d4d4;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .thumb-item.active {
+      border-color: #4fc1ff;
+      box-shadow: 0 0 0 1px rgba(79, 193, 255, 0.4) inset;
+    }
+
+    .thumb-item canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      background: #fff;
+      border-radius: 4px;
+    }
+
+    .thumb-label {
+      margin-top: 6px;
+      font-size: 11px;
+      color: #bdbdbd;
+    }
+
     .viewer {
       overflow: auto;
       display: grid;
@@ -155,10 +202,15 @@ export function renderPdfViewerHtml(
       <div class="spacer"></div>
       <div class="meta" title="${escapeHtml(pdfUri.fsPath)}">${escapeHtml(pdfUri.fsPath)}</div>
     </div>
-    <div class="viewer">
-      <div id="pageStage" class="page-stage">
-        <canvas id="pdfCanvas"></canvas>
-        <div id="linkLayer" class="link-layer"></div>
+    <div class="content">
+      <aside class="thumbs" aria-label="Page thumbnails">
+        <div id="thumbList" class="thumb-list"></div>
+      </aside>
+      <div class="viewer">
+        <div id="pageStage" class="page-stage">
+          <canvas id="pdfCanvas"></canvas>
+          <div id="linkLayer" class="link-layer"></div>
+        </div>
       </div>
     </div>
     <div id="status" class="status">Loading PDF...</div>
