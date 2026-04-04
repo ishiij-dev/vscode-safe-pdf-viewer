@@ -85,6 +85,22 @@ export function renderPdfViewerHtml(
       cursor: default;
     }
 
+    .search-input {
+      width: 180px;
+      border: 1px solid #4a4a4a;
+      background: #1f1f20;
+      color: #d4d4d4;
+      border-radius: 6px;
+      padding: 4px 8px;
+    }
+
+    .search-count {
+      font-size: 12px;
+      color: #bdbdbd;
+      min-width: 64px;
+      text-align: right;
+    }
+
     .spacer {
       flex: 1;
     }
@@ -171,6 +187,10 @@ export function renderPdfViewerHtml(
       .viewer {
         padding: 8px;
       }
+
+      .search-count {
+        display: none;
+      }
     }
 
     .viewer {
@@ -195,6 +215,24 @@ export function renderPdfViewerHtml(
     .link-layer {
       position: absolute;
       inset: 0;
+    }
+
+    .search-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .search-hit {
+      position: absolute;
+      background: rgba(255, 210, 80, 0.35);
+      box-shadow: 0 0 0 1px rgba(255, 210, 80, 0.5) inset;
+      border-radius: 2px;
+    }
+
+    .search-hit.active {
+      background: rgba(255, 130, 60, 0.38);
+      box-shadow: 0 0 0 1px rgba(255, 130, 60, 0.9) inset;
     }
 
     .link-hit {
@@ -227,6 +265,10 @@ export function renderPdfViewerHtml(
       <button id="next">Next</button>
       <button id="zoomOut">-</button>
       <button id="zoomIn">+</button>
+      <input id="searchInput" class="search-input" type="search" placeholder="Search text..." />
+      <button id="searchPrev">↑</button>
+      <button id="searchNext">↓</button>
+      <span id="searchCount" class="search-count">0 results</span>
       <div class="spacer"></div>
       <div class="meta" title="${escapeHtml(pdfUri.fsPath)}">${escapeHtml(pdfUri.fsPath)}</div>
     </div>
@@ -237,6 +279,7 @@ export function renderPdfViewerHtml(
       <div class="viewer">
         <div id="pageStage" class="page-stage">
           <canvas id="pdfCanvas"></canvas>
+          <div id="searchLayer" class="search-layer"></div>
           <div id="linkLayer" class="link-layer"></div>
         </div>
       </div>

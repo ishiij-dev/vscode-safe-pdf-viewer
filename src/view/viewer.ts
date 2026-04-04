@@ -27,9 +27,29 @@ interface PdfAnnotation {
   rect?: number[];
 }
 
+interface PdfTextItem {
+  str?: string;
+  width?: number;
+  height?: number;
+  transform?: number[];
+}
+
+interface PdfTextItemWithGeometry extends PdfTextItem {
+  str: string;
+  transform: number[];
+}
+
+interface PdfTextContent {
+  items: PdfTextItem[];
+}
+
 interface PdfPage {
   getViewport(options: { scale: number }): PdfViewport;
   getAnnotations(options?: { intent?: string }): Promise<PdfAnnotation[]>;
+  getTextContent(options?: {
+    normalizeWhitespace?: boolean;
+    disableCombineTextItems?: boolean;
+  }): Promise<PdfTextContent>;
   render(options: {
     canvasContext: CanvasRenderingContext2D;
     viewport: PdfViewport;
@@ -39,6 +59,16 @@ interface PdfPage {
 interface PdfDocument {
   numPages: number;
   getPage(num: number): Promise<PdfPage>;
+}
+
+interface SearchTextEntry {
+  textLower: string;
+  rect: number[];
+}
+
+interface SearchMatch {
+  page: number;
+  entryIndex: number;
 }
 
 declare global {
@@ -51,6 +81,14 @@ declare global {
 function normalizeExternalUrl(annotation: PdfAnnotation): string | null {
   const url = (annotation.url ?? annotation.unsafeUrl ?? "").trim();
   return url.length > 0 ? url : null;
+}
+
+function isPdfTextItem(item: PdfTextItem): item is PdfTextItemWithGeometry {
+  return (
+    typeof item.str === "string" &&
+    Array.isArray(item.transform) &&
+    item.transform.length >= 6
+  );
 }
 
 async function main(): Promise<void> {
@@ -72,6 +110,9 @@ async function main(): Promise<void> {
   const linkLayer = document.getElementById(
     "linkLayer",
   ) as HTMLDivElement | null;
+  const searchLayer = document.getElementById(
+    "searchLayer",
+  ) as HTMLDivElement | null;
   const thumbList = document.getElementById(
     "thumbList",
   ) as HTMLDivElement | null;
@@ -87,6 +128,16 @@ async function main(): Promise<void> {
   const zoomOutBtn = document.getElementById(
     "zoomOut",
   ) as HTMLButtonElement | null;
+  const searchInput = document.getElementById(
+    "searchInput",
+  ) as HTMLInputElement | null;
+  const searchPrevBtn = document.getElementById(
+    "searchPrev",
+  ) as HTMLButtonElement | null;
+  const searchNextBtn = document.getElementById(
+    "searchNext",
+  ) as HTMLButtonElement | null;
+  const searchCountEl = document.getElementById("searchCount");
 
   let pdfDoc: PdfDocument | null = null;
   let pageNum = 1;
@@ -95,10 +146,50 @@ async function main(): Promise<void> {
   let pendingPage: number | null = null;
   let thumbObserver: IntersectionObserver | null = null;
 
+  let currentSearchTerm = "";
+  let searchMatches: SearchMatch[] = [];
+  let activeSearchMatchIndex = -1;
+  let searchToken = 0;
+  let searching = false;
+  const pageTextCache = new Map<number, SearchTextEntry[]>();
+
   const setStatus = (message: string): void => {
     if (statusEl) {
       statusEl.textContent = message;
     }
+  };
+
+  const updateSearchUi = (): void => {
+    const hasMatches = searchMatches.length > 0;
+
+    if (searchPrevBtn) {
+      searchPrevBtn.disabled = !hasMatches || rendering || searching;
+    }
+
+    if (searchNextBtn) {
+      searchNextBtn.disabled = !hasMatches || rendering || searching;
+    }
+
+    if (!searchCountEl) {
+      return;
+    }
+
+    if (!currentSearchTerm.trim()) {
+      searchCountEl.textContent = "0 results";
+      return;
+    }
+
+    if (!hasMatches) {
+      searchCountEl.textContent = "0 results";
+      return;
+    }
+
+    if (activeSearchMatchIndex < 0) {
+      searchCountEl.textContent = `${searchMatches.length} results`;
+      return;
+    }
+
+    searchCountEl.textContent = `${activeSearchMatchIndex + 1} / ${searchMatches.length}`;
   };
 
   const updateControls = (): void => {
@@ -120,6 +211,86 @@ async function main(): Promise<void> {
         item.classList.toggle("active", itemPage === pageNum);
       });
     }
+
+    updateSearchUi();
+  };
+
+  const getPageTextEntries = async (
+    doc: PdfDocument,
+    pageIndex: number,
+  ): Promise<SearchTextEntry[]> => {
+    const cached = pageTextCache.get(pageIndex);
+    if (cached) {
+      return cached;
+    }
+
+    const page = await doc.getPage(pageIndex);
+    const content = await page.getTextContent({
+      normalizeWhitespace: true,
+      disableCombineTextItems: false,
+    });
+
+    const entries: SearchTextEntry[] = [];
+
+    for (const item of content.items) {
+      if (!isPdfTextItem(item)) {
+        continue;
+      }
+
+      const sourceText = item.str.trim();
+      if (!sourceText) {
+        continue;
+      }
+
+      const transform = item.transform;
+      const x = Number(transform[4] ?? 0);
+      const y = Number(transform[5] ?? 0);
+      const width = Math.abs(Number(item.width ?? 0));
+      const height = Math.max(
+        1,
+        Math.abs(Number(item.height ?? 0)) ||
+          Math.abs(Number(transform[0] ?? 0)),
+      );
+
+      if (!Number.isFinite(x + y + width + height) || width < 1) {
+        continue;
+      }
+
+      entries.push({
+        textLower: sourceText.toLocaleLowerCase(),
+        rect: [x, y, x + width, y + height],
+      });
+    }
+
+    pageTextCache.set(pageIndex, entries);
+    return entries;
+  };
+
+  const buildSearchMatches = async (
+    termLower: string,
+    token: number,
+  ): Promise<SearchMatch[] | null> => {
+    if (!pdfDoc) {
+      return [];
+    }
+
+    const doc = pdfDoc;
+    const matches: SearchMatch[] = [];
+
+    for (let pageIndex = 1; pageIndex <= doc.numPages; pageIndex += 1) {
+      if (token !== searchToken) {
+        return null;
+      }
+
+      const entries = await getPageTextEntries(doc, pageIndex);
+      entries.forEach((entry, entryIndex) => {
+        if (entry.textLower.includes(termLower)) {
+          matches.push({ page: pageIndex, entryIndex });
+        }
+      });
+    }
+
+    return matches;
   };
 
   const buildThumbnails = async (): Promise<void> => {
@@ -281,8 +452,55 @@ async function main(): Promise<void> {
     }
   };
 
+  const renderSearchLayer = async (
+    doc: PdfDocument,
+    viewport: PdfViewport,
+    currentPage: number,
+  ): Promise<void> => {
+    if (!searchLayer) {
+      return;
+    }
+
+    searchLayer.replaceChildren();
+
+    if (!currentSearchTerm || searchMatches.length === 0) {
+      return;
+    }
+
+    const entries = await getPageTextEntries(doc, currentPage);
+    searchMatches.forEach((match, index) => {
+      if (match.page !== currentPage) {
+        return;
+      }
+
+      const entry = entries[match.entryIndex];
+      if (!entry) {
+        return;
+      }
+
+      const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(entry.rect);
+      const hit = document.createElement("div");
+      hit.className = "search-hit";
+      if (index === activeSearchMatchIndex) {
+        hit.classList.add("active");
+      }
+      hit.style.left = `${Math.min(x1, x2)}px`;
+      hit.style.top = `${Math.min(y1, y2)}px`;
+      hit.style.width = `${Math.abs(x2 - x1)}px`;
+      hit.style.height = `${Math.abs(y2 - y1)}px`;
+      searchLayer.append(hit);
+    });
+  };
+
   const renderPage = async (num: number): Promise<void> => {
-    if (!pdfDoc || !context || !canvas || !pageStage || !linkLayer) {
+    if (
+      !pdfDoc ||
+      !context ||
+      !canvas ||
+      !pageStage ||
+      !linkLayer ||
+      !searchLayer
+    ) {
       return;
     }
 
@@ -290,7 +508,8 @@ async function main(): Promise<void> {
     updateControls();
     setStatus(`Rendering page ${num}...`);
 
-    const page = await pdfDoc.getPage(num);
+    const doc = pdfDoc;
+    const page = await doc.getPage(num);
     const viewport = page.getViewport({ scale });
     canvas.width = Math.floor(viewport.width);
     canvas.height = Math.floor(viewport.height);
@@ -298,12 +517,15 @@ async function main(): Promise<void> {
     pageStage.style.height = `${canvas.height}px`;
     linkLayer.style.width = `${canvas.width}px`;
     linkLayer.style.height = `${canvas.height}px`;
+    searchLayer.style.width = `${canvas.width}px`;
+    searchLayer.style.height = `${canvas.height}px`;
 
     await page.render({
       canvasContext: context,
       viewport,
     }).promise;
 
+    await renderSearchLayer(doc, viewport, num);
     await renderLinkLayer(page, viewport);
 
     rendering = false;
@@ -328,6 +550,80 @@ async function main(): Promise<void> {
     await renderPage(num);
   };
 
+  const moveSearchMatch = async (delta: number): Promise<void> => {
+    if (searching || searchMatches.length === 0) {
+      return;
+    }
+
+    const total = searchMatches.length;
+    const base = activeSearchMatchIndex < 0 ? 0 : activeSearchMatchIndex;
+    const next = (base + delta + total) % total;
+    activeSearchMatchIndex = next;
+
+    const target = searchMatches[next];
+    await queueRenderPage(target.page);
+    updateSearchUi();
+  };
+
+  const applySearch = async (rawTerm: string): Promise<void> => {
+    const normalized = rawTerm.trim();
+    currentSearchTerm = normalized;
+    const token = ++searchToken;
+    searching = normalized.length > 0;
+
+    if (!normalized) {
+      searchMatches = [];
+      activeSearchMatchIndex = -1;
+      searching = false;
+      updateSearchUi();
+      await queueRenderPage(pageNum);
+      return;
+    }
+
+    updateSearchUi();
+    const termLower = normalized.toLocaleLowerCase();
+    setStatus(`Searching "${normalized}"...`);
+    try {
+      const matches = await buildSearchMatches(termLower, token);
+      if (matches === null || token !== searchToken) {
+        return;
+      }
+
+      searchMatches = matches;
+      if (matches.length === 0) {
+        activeSearchMatchIndex = -1;
+        updateSearchUi();
+        setStatus("No matches found");
+        await queueRenderPage(pageNum);
+        return;
+      }
+
+      const samePageIndex = matches.findIndex(
+        (match) => match.page === pageNum,
+      );
+      activeSearchMatchIndex = samePageIndex >= 0 ? samePageIndex : 0;
+      const active = matches[activeSearchMatchIndex];
+      updateSearchUi();
+
+      await queueRenderPage(active.page);
+      setStatus("Ready");
+    } catch (error) {
+      if (token !== searchToken) {
+        return;
+      }
+      console.error(error);
+      searchMatches = [];
+      activeSearchMatchIndex = -1;
+      setStatus("Search failed");
+      await queueRenderPage(pageNum);
+    } finally {
+      if (token === searchToken) {
+        searching = false;
+        updateSearchUi();
+      }
+    }
+  };
+
   prevBtn?.addEventListener("click", async () => {
     if (pageNum <= 1) return;
     await queueRenderPage(pageNum - 1);
@@ -348,6 +644,34 @@ async function main(): Promise<void> {
     await queueRenderPage(pageNum);
   });
 
+  searchPrevBtn?.addEventListener("click", async () => {
+    await moveSearchMatch(-1);
+  });
+
+  searchNextBtn?.addEventListener("click", async () => {
+    await moveSearchMatch(1);
+  });
+
+  searchInput?.addEventListener("input", () => {
+    void applySearch(searchInput.value);
+  });
+
+  searchInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void moveSearchMatch(event.shiftKey ? -1 : 1);
+    }
+  });
+
+  window.addEventListener("keydown", (event) => {
+    const modifier = event.metaKey || event.ctrlKey;
+    if (modifier && event.key.toLowerCase() === "f" && searchInput) {
+      event.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+    }
+  });
+
   try {
     const loadingTask = pdfjsLib.getDocument({
       url: config.pdfUrl,
@@ -357,6 +681,7 @@ async function main(): Promise<void> {
     });
 
     pdfDoc = await loadingTask.promise;
+    pageTextCache.clear();
     pageNum = 1;
     updateControls();
     void buildThumbnails();
