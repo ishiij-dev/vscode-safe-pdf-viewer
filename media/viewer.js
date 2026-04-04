@@ -400,27 +400,42 @@
       updateSearchUi();
       const termLower = normalized.toLocaleLowerCase();
       setStatus(`Searching "${normalized}"...`);
-      const matches = await buildSearchMatches(termLower, token);
-      if (matches === null || token !== searchToken) {
-        return;
-      }
-      searchMatches = matches;
-      if (matches.length === 0) {
-        activeSearchMatchIndex = -1;
-        searching = false;
+      try {
+        const matches = await buildSearchMatches(termLower, token);
+        if (matches === null || token !== searchToken) {
+          return;
+        }
+        searchMatches = matches;
+        if (matches.length === 0) {
+          activeSearchMatchIndex = -1;
+          updateSearchUi();
+          setStatus("No matches found");
+          await queueRenderPage(pageNum);
+          return;
+        }
+        const samePageIndex = matches.findIndex(
+          (match) => match.page === pageNum
+        );
+        activeSearchMatchIndex = samePageIndex >= 0 ? samePageIndex : 0;
+        const active = matches[activeSearchMatchIndex];
         updateSearchUi();
-        setStatus("No matches found");
+        await queueRenderPage(active.page);
+        setStatus("Ready");
+      } catch (error) {
+        if (token !== searchToken) {
+          return;
+        }
+        console.error(error);
+        searchMatches = [];
+        activeSearchMatchIndex = -1;
+        setStatus("Search failed");
         await queueRenderPage(pageNum);
-        return;
+      } finally {
+        if (token === searchToken) {
+          searching = false;
+          updateSearchUi();
+        }
       }
-      const samePageIndex = matches.findIndex((match) => match.page === pageNum);
-      activeSearchMatchIndex = samePageIndex >= 0 ? samePageIndex : 0;
-      const active = matches[activeSearchMatchIndex];
-      updateSearchUi();
-      await queueRenderPage(active.page);
-      setStatus("Ready");
-      searching = false;
-      updateSearchUi();
     };
     prevBtn?.addEventListener("click", async () => {
       if (pageNum <= 1) return;
