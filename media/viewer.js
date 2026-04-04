@@ -386,6 +386,7 @@
     const applySearch = async (rawTerm) => {
       const normalized = rawTerm.trim();
       currentSearchTerm = normalized;
+      const token = ++searchToken;
       if (!normalized) {
         searchMatches = [];
         activeSearchMatchIndex = -1;
@@ -394,7 +395,6 @@
         return;
       }
       const termLower = normalized.toLocaleLowerCase();
-      const token = ++searchToken;
       setStatus(`Searching "${normalized}"...`);
       const matches = await buildSearchMatches(termLower, token);
       if (matches === null || token !== searchToken) {

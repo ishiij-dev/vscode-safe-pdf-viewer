@@ -567,6 +567,7 @@ async function main(): Promise<void> {
   const applySearch = async (rawTerm: string): Promise<void> => {
     const normalized = rawTerm.trim();
     currentSearchTerm = normalized;
+    const token = ++searchToken;
 
     if (!normalized) {
       searchMatches = [];
@@ -577,7 +578,6 @@ async function main(): Promise<void> {
     }
 
     const termLower = normalized.toLocaleLowerCase();
-    const token = ++searchToken;
     setStatus(`Searching "${normalized}"...`);
 
     const matches = await buildSearchMatches(termLower, token);
