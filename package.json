@@ -80,7 +80,7 @@
     "@types/vscode": "^1.95.0",
     "esbuild": "^0.27.0",
     "ovsx": "^0.10.8",
-    "typescript": "^5.6.3"
+    "typescript": "^6.0.2"
   },
   "dependencies": {
     "pdfjs-dist": "^5.6.205"
