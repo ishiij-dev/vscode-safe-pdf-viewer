@@ -5,6 +5,9 @@
     const url = (annotation.url ?? annotation.unsafeUrl ?? "").trim();
     return url.length > 0 ? url : null;
   }
+  function isPdfTextItem(item) {
+    return typeof item.str === "string" && Array.isArray(item.transform) && item.transform.length >= 6;
+  }
   async function main() {
     const config = window.safePdfViewerConfig;
     if (!config) {
@@ -22,6 +25,9 @@
     const linkLayer = document.getElementById(
       "linkLayer"
     );
+    const searchLayer = document.getElementById(
+      "searchLayer"
+    );
     const thumbList = document.getElementById(
       "thumbList"
     );
@@ -37,16 +43,56 @@
     const zoomOutBtn = document.getElementById(
       "zoomOut"
     );
+    const searchInput = document.getElementById(
+      "searchInput"
+    );
+    const searchPrevBtn = document.getElementById(
+      "searchPrev"
+    );
+    const searchNextBtn = document.getElementById(
+      "searchNext"
+    );
+    const searchCountEl = document.getElementById("searchCount");
     let pdfDoc = null;
     let pageNum = 1;
     let scale = 1.1;
     let rendering = false;
     let pendingPage = null;
     let thumbObserver = null;
+    let currentSearchTerm = "";
+    let searchMatches = [];
+    let activeSearchMatchIndex = -1;
+    let searchToken = 0;
+    const pageTextCache = /* @__PURE__ */ new Map();
     const setStatus = (message) => {
       if (statusEl) {
         statusEl.textContent = message;
       }
+    };
+    const updateSearchUi = () => {
+      const hasMatches = searchMatches.length > 0;
+      if (searchPrevBtn) {
+        searchPrevBtn.disabled = !hasMatches || rendering;
+      }
+      if (searchNextBtn) {
+        searchNextBtn.disabled = !hasMatches || rendering;
+      }
+      if (!searchCountEl) {
+        return;
+      }
+      if (!currentSearchTerm.trim()) {
+        searchCountEl.textContent = "0 results";
+        return;
+      }
+      if (!hasMatches) {
+        searchCountEl.textContent = "0 results";
+        return;
+      }
+      if (activeSearchMatchIndex < 0) {
+        searchCountEl.textContent = `${searchMatches.length} results`;
+        return;
+      }
+      searchCountEl.textContent = `${activeSearchMatchIndex + 1} / ${searchMatches.length}`;
     };
     const updateControls = () => {
       const total = pdfDoc ? pdfDoc.numPages : 1;
@@ -64,6 +110,64 @@
           item.classList.toggle("active", itemPage === pageNum);
         });
       }
+      updateSearchUi();
+    };
+    const getPageTextEntries = async (doc, pageIndex) => {
+      const cached = pageTextCache.get(pageIndex);
+      if (cached) {
+        return cached;
+      }
+      const page = await doc.getPage(pageIndex);
+      const content = await page.getTextContent({
+        normalizeWhitespace: true,
+        disableCombineTextItems: false
+      });
+      const entries = [];
+      for (const item of content.items) {
+        if (!isPdfTextItem(item)) {
+          continue;
+        }
+        const sourceText = item.str.trim();
+        if (!sourceText) {
+          continue;
+        }
+        const transform = item.transform;
+        const x = Number(transform[4] ?? 0);
+        const y = Number(transform[5] ?? 0);
+        const width = Math.abs(Number(item.width ?? 0));
+        const height = Math.max(
+          1,
+          Math.abs(Number(item.height ?? 0)) || Math.abs(Number(transform[0] ?? 0))
+        );
+        if (!Number.isFinite(x + y + width + height) || width < 1) {
+          continue;
+        }
+        entries.push({
+          textLower: sourceText.toLocaleLowerCase(),
+          rect: [x, y, x + width, y + height]
+        });
+      }
+      pageTextCache.set(pageIndex, entries);
+      return entries;
+    };
+    const buildSearchMatches = async (termLower, token) => {
+      if (!pdfDoc) {
+        return [];
+      }
+      const doc = pdfDoc;
+      const matches = [];
+      for (let pageIndex = 1; pageIndex <= doc.numPages; pageIndex += 1) {
+        if (token !== searchToken) {
+          return null;
+        }
+        const entries = await getPageTextEntries(doc, pageIndex);
+        entries.forEach((entry, entryIndex) => {
+          if (entry.textLower.includes(termLower)) {
+            matches.push({ page: pageIndex, entryIndex });
+          }
+        });
+      }
+      return matches;
     };
     const buildThumbnails = async () => {
       if (!pdfDoc || !thumbList) {
@@ -195,14 +299,45 @@
         linkLayer.append(anchor);
       }
     };
+    const renderSearchLayer = async (doc, viewport, currentPage) => {
+      if (!searchLayer) {
+        return;
+      }
+      searchLayer.replaceChildren();
+      if (!currentSearchTerm || searchMatches.length === 0) {
+        return;
+      }
+      const entries = await getPageTextEntries(doc, currentPage);
+      searchMatches.forEach((match, index) => {
+        if (match.page !== currentPage) {
+          return;
+        }
+        const entry = entries[match.entryIndex];
+        if (!entry) {
+          return;
+        }
+        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(entry.rect);
+        const hit = document.createElement("div");
+        hit.className = "search-hit";
+        if (index === activeSearchMatchIndex) {
+          hit.classList.add("active");
+        }
+        hit.style.left = `${Math.min(x1, x2)}px`;
+        hit.style.top = `${Math.min(y1, y2)}px`;
+        hit.style.width = `${Math.abs(x2 - x1)}px`;
+        hit.style.height = `${Math.abs(y2 - y1)}px`;
+        searchLayer.append(hit);
+      });
+    };
     const renderPage = async (num) => {
-      if (!pdfDoc || !context || !canvas || !pageStage || !linkLayer) {
+      if (!pdfDoc || !context || !canvas || !pageStage || !linkLayer || !searchLayer) {
         return;
       }
       rendering = true;
       updateControls();
       setStatus(`Rendering page ${num}...`);
-      const page = await pdfDoc.getPage(num);
+      const doc = pdfDoc;
+      const page = await doc.getPage(num);
       const viewport = page.getViewport({ scale });
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
@@ -210,10 +345,13 @@
       pageStage.style.height = `${canvas.height}px`;
       linkLayer.style.width = `${canvas.width}px`;
       linkLayer.style.height = `${canvas.height}px`;
+      searchLayer.style.width = `${canvas.width}px`;
+      searchLayer.style.height = `${canvas.height}px`;
       await page.render({
         canvasContext: context,
         viewport
       }).promise;
+      await renderSearchLayer(doc, viewport, num);
       await renderLinkLayer(page, viewport);
       rendering = false;
       updateControls();
@@ -233,6 +371,50 @@
       updateControls();
       await renderPage(num);
     };
+    const moveSearchMatch = async (delta) => {
+      if (searchMatches.length === 0) {
+        return;
+      }
+      const total = searchMatches.length;
+      const base = activeSearchMatchIndex < 0 ? 0 : activeSearchMatchIndex;
+      const next = (base + delta + total) % total;
+      activeSearchMatchIndex = next;
+      const target = searchMatches[next];
+      await queueRenderPage(target.page);
+      updateSearchUi();
+    };
+    const applySearch = async (rawTerm) => {
+      const normalized = rawTerm.trim();
+      currentSearchTerm = normalized;
+      if (!normalized) {
+        searchMatches = [];
+        activeSearchMatchIndex = -1;
+        updateSearchUi();
+        await queueRenderPage(pageNum);
+        return;
+      }
+      const termLower = normalized.toLocaleLowerCase();
+      const token = ++searchToken;
+      setStatus(`Searching "${normalized}"...`);
+      const matches = await buildSearchMatches(termLower, token);
+      if (matches === null || token !== searchToken) {
+        return;
+      }
+      searchMatches = matches;
+      if (matches.length === 0) {
+        activeSearchMatchIndex = -1;
+        updateSearchUi();
+        setStatus("No matches found");
+        await queueRenderPage(pageNum);
+        return;
+      }
+      const samePageIndex = matches.findIndex((match) => match.page === pageNum);
+      activeSearchMatchIndex = samePageIndex >= 0 ? samePageIndex : 0;
+      const active = matches[activeSearchMatchIndex];
+      updateSearchUi();
+      await queueRenderPage(active.page);
+      setStatus("Ready");
+    };
     prevBtn?.addEventListener("click", async () => {
       if (pageNum <= 1) return;
       await queueRenderPage(pageNum - 1);
@@ -249,6 +431,29 @@
       scale = Math.max(0.5, scale - 0.15);
       await queueRenderPage(pageNum);
     });
+    searchPrevBtn?.addEventListener("click", async () => {
+      await moveSearchMatch(-1);
+    });
+    searchNextBtn?.addEventListener("click", async () => {
+      await moveSearchMatch(1);
+    });
+    searchInput?.addEventListener("input", () => {
+      void applySearch(searchInput.value);
+    });
+    searchInput?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        void moveSearchMatch(event.shiftKey ? -1 : 1);
+      }
+    });
+    window.addEventListener("keydown", (event) => {
+      const modifier = event.metaKey || event.ctrlKey;
+      if (modifier && event.key.toLowerCase() === "f" && searchInput) {
+        event.preventDefault();
+        searchInput.focus();
+        searchInput.select();
+      }
+    });
     try {
       const loadingTask = pdfjsLib.getDocument({
         url: config.pdfUrl,
@@ -257,6 +462,7 @@
         stopAtErrors: true
       });
       pdfDoc = await loadingTask.promise;
+      pageTextCache.clear();
       pageNum = 1;
       updateControls();
       void buildThumbnails();
