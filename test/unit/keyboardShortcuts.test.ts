@@ -49,7 +49,15 @@ test("maps page navigation keys", () => {
     type: "pageDelta",
     delta: -1,
   });
+  assert.deepEqual(resolveReaderShortcut({ ...baseInput, key: "ArrowUp" }), {
+    type: "pageDelta",
+    delta: -1,
+  });
   assert.deepEqual(resolveReaderShortcut({ ...baseInput, key: "ArrowRight" }), {
+    type: "pageDelta",
+    delta: 1,
+  });
+  assert.deepEqual(resolveReaderShortcut({ ...baseInput, key: "ArrowDown" }), {
     type: "pageDelta",
     delta: 1,
   });

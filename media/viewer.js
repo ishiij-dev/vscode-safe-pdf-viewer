@@ -13,7 +13,13 @@
     if (key === "ArrowLeft") {
       return { type: "pageDelta", delta: -1 };
     }
+    if (key === "ArrowUp") {
+      return { type: "pageDelta", delta: -1 };
+    }
     if (key === "ArrowRight") {
+      return { type: "pageDelta", delta: 1 };
+    }
+    if (key === "ArrowDown") {
       return { type: "pageDelta", delta: 1 };
     }
     if (key === "Home") {
