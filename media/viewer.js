@@ -1,15 +1,26 @@
 "use strict";
 (() => {
   // src/view/viewer.ts
+  function normalizeExternalUrl(annotation) {
+    const url = (annotation.url ?? annotation.unsafeUrl ?? "").trim();
+    return url.length > 0 ? url : null;
+  }
   async function main() {
     const config = window.safePdfViewerConfig;
     if (!config) {
       return;
     }
+    const vscodeApi = window.acquireVsCodeApi?.();
     const pdfjsLib = await import(config.pdfJsUrl);
     pdfjsLib.GlobalWorkerOptions.workerSrc = config.workerUrl;
     const canvas = document.getElementById(
       "pdfCanvas"
+    );
+    const pageStage = document.getElementById(
+      "pageStage"
+    );
+    const linkLayer = document.getElementById(
+      "linkLayer"
     );
     const context = canvas?.getContext("2d", { alpha: false }) ?? null;
     const pageEl = document.getElementById("page");
@@ -42,8 +53,41 @@
       if (zoomInBtn) zoomInBtn.disabled = rendering;
       if (zoomOutBtn) zoomOutBtn.disabled = rendering;
     };
+    const renderLinkLayer = async (page, viewport) => {
+      if (!linkLayer) {
+        return;
+      }
+      linkLayer.replaceChildren();
+      const annotations = await page.getAnnotations({ intent: "display" });
+      for (const annotation of annotations) {
+        const url = normalizeExternalUrl(annotation);
+        if (!url || !annotation.rect || annotation.rect.length !== 4) {
+          continue;
+        }
+        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(
+          annotation.rect
+        );
+        const anchor = document.createElement("a");
+        anchor.className = "link-hit";
+        anchor.href = url;
+        anchor.title = url;
+        anchor.style.left = `${Math.min(x1, x2)}px`;
+        anchor.style.top = `${Math.min(y1, y2)}px`;
+        anchor.style.width = `${Math.abs(x2 - x1)}px`;
+        anchor.style.height = `${Math.abs(y2 - y1)}px`;
+        anchor.addEventListener("click", (event) => {
+          event.preventDefault();
+          if (vscodeApi) {
+            vscodeApi.postMessage({ type: "openExternalLink", url });
+            return;
+          }
+          void window.open(url, "_blank", "noopener,noreferrer");
+        });
+        linkLayer.append(anchor);
+      }
+    };
     const renderPage = async (num) => {
-      if (!pdfDoc || !context || !canvas) {
+      if (!pdfDoc || !context || !canvas || !pageStage || !linkLayer) {
         return;
       }
       rendering = true;
@@ -53,10 +97,15 @@
       const viewport = page.getViewport({ scale });
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
+      pageStage.style.width = `${canvas.width}px`;
+      pageStage.style.height = `${canvas.height}px`;
+      linkLayer.style.width = `${canvas.width}px`;
+      linkLayer.style.height = `${canvas.height}px`;
       await page.render({
         canvasContext: context,
         viewport
       }).promise;
+      await renderLinkLayer(page, viewport);
       rendering = false;
       updateControls();
       setStatus("Ready");

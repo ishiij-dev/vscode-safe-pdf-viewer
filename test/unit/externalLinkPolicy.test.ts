@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   EXTERNAL_LINK_POLICY_SETTING,
   getExternalLinkPolicy,
+  isAllowedExternalScheme,
   isDangerousExternalScheme,
   shouldOpenExternalLink,
 } from "../../src/security/externalLinkPolicy";
@@ -58,6 +59,17 @@ describe("security/externalLinkPolicy", () => {
     );
   });
 
+  it("allows only explicit safe schemes", () => {
+    assert.equal(isAllowedExternalScheme({ scheme: "http" } as never), true);
+    assert.equal(isAllowedExternalScheme({ scheme: "https" } as never), true);
+    assert.equal(isAllowedExternalScheme({ scheme: "mailto" } as never), true);
+    assert.equal(
+      isAllowedExternalScheme({ scheme: "command" } as never),
+      false,
+    );
+    assert.equal(isAllowedExternalScheme({ scheme: "vscode" } as never), false);
+  });
+
   it("blocks dangerous schemes regardless of policy", async () => {
     const dangerous = { scheme: "javascript" } as never;
 
@@ -71,7 +83,20 @@ describe("security/externalLinkPolicy", () => {
     );
   });
 
-  it("allows non-dangerous scheme in allow policy", async () => {
+  it("blocks non-allowlisted schemes regardless of policy", async () => {
+    const disallowed = { scheme: "command" } as never;
+
+    assert.equal(
+      await shouldOpenExternalLink({
+        uri: disallowed,
+        policy: "allow",
+        confirmOpen: async () => "Open",
+      }),
+      false,
+    );
+  });
+
+  it("allows non-dangerous allowlisted scheme in allow policy", async () => {
     const safeUri = { scheme: "https" } as never;
 
     assert.equal(
@@ -84,7 +109,7 @@ describe("security/externalLinkPolicy", () => {
     );
   });
 
-  it("blocks non-dangerous scheme in block policy", async () => {
+  it("blocks non-dangerous allowlisted scheme in block policy", async () => {
     const safeUri = { scheme: "https" } as never;
 
     assert.equal(
