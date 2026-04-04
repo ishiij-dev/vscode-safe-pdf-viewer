@@ -110,7 +110,6 @@
     let pendingPageAlign = null;
     let wheelDeltaAccumulator = 0;
     let lastWheelPageSwitchAt = 0;
-    let lastRenderedPage = null;
     let lastRenderedViewport = null;
     let lastRenderedPageNum = 0;
     let lastRenderedScale = 0;
@@ -461,7 +460,6 @@
         await renderLinkLayer(page, viewport);
         trimSearchTextCache(num);
         prefetchNearbyPages(doc, num);
-        lastRenderedPage = page;
         lastRenderedViewport = viewport;
         lastRenderedPageNum = num;
         lastRenderedScale = scale;
@@ -494,7 +492,7 @@
       }
     };
     const queueRenderPage = async (num, align = null) => {
-      if (!rendering && align === null && num === pageNum && num === lastRenderedPageNum && scale === lastRenderedScale && lastRenderedPage && lastRenderedViewport) {
+      if (!rendering && align === null && num === pageNum && num === lastRenderedPageNum && scale === lastRenderedScale && lastRenderedViewport) {
         return;
       }
       pendingPageAlign = align;
@@ -714,7 +712,6 @@
       });
       pdfDoc = await loadingTask.promise;
       pageTextCache.clear();
-      lastRenderedPage = null;
       lastRenderedViewport = null;
       lastRenderedPageNum = 0;
       lastRenderedScale = 0;

@@ -175,7 +175,6 @@ async function main(): Promise<void> {
   let pendingPageAlign: PageAlign | null = null;
   let wheelDeltaAccumulator = 0;
   let lastWheelPageSwitchAt = 0;
-  let lastRenderedPage: PdfPage | null = null;
   let lastRenderedViewport: PdfViewport | null = null;
   let lastRenderedPageNum = 0;
   let lastRenderedScale = 0;
@@ -623,7 +622,6 @@ async function main(): Promise<void> {
       trimSearchTextCache(num);
       prefetchNearbyPages(doc, num);
 
-      lastRenderedPage = page;
       lastRenderedViewport = viewport;
       lastRenderedPageNum = num;
       lastRenderedScale = scale;
@@ -668,7 +666,6 @@ async function main(): Promise<void> {
       num === pageNum &&
       num === lastRenderedPageNum &&
       scale === lastRenderedScale &&
-      lastRenderedPage &&
       lastRenderedViewport
     ) {
       return;
@@ -936,7 +933,6 @@ async function main(): Promise<void> {
 
     pdfDoc = await loadingTask.promise;
     pageTextCache.clear();
-    lastRenderedPage = null;
     lastRenderedViewport = null;
     lastRenderedPageNum = 0;
     lastRenderedScale = 0;
