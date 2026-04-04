@@ -150,6 +150,7 @@ async function main(): Promise<void> {
   let searchMatches: SearchMatch[] = [];
   let activeSearchMatchIndex = -1;
   let searchToken = 0;
+  let searching = false;
   const pageTextCache = new Map<number, SearchTextEntry[]>();
 
   const setStatus = (message: string): void => {
@@ -162,11 +163,11 @@ async function main(): Promise<void> {
     const hasMatches = searchMatches.length > 0;
 
     if (searchPrevBtn) {
-      searchPrevBtn.disabled = !hasMatches || rendering;
+      searchPrevBtn.disabled = !hasMatches || rendering || searching;
     }
 
     if (searchNextBtn) {
-      searchNextBtn.disabled = !hasMatches || rendering;
+      searchNextBtn.disabled = !hasMatches || rendering || searching;
     }
 
     if (!searchCountEl) {
@@ -550,7 +551,7 @@ async function main(): Promise<void> {
   };
 
   const moveSearchMatch = async (delta: number): Promise<void> => {
-    if (searchMatches.length === 0) {
+    if (searching || searchMatches.length === 0) {
       return;
     }
 
@@ -568,15 +569,18 @@ async function main(): Promise<void> {
     const normalized = rawTerm.trim();
     currentSearchTerm = normalized;
     const token = ++searchToken;
+    searching = normalized.length > 0;
 
     if (!normalized) {
       searchMatches = [];
       activeSearchMatchIndex = -1;
+      searching = false;
       updateSearchUi();
       await queueRenderPage(pageNum);
       return;
     }
 
+    updateSearchUi();
     const termLower = normalized.toLocaleLowerCase();
     setStatus(`Searching "${normalized}"...`);
 
@@ -588,6 +592,7 @@ async function main(): Promise<void> {
     searchMatches = matches;
     if (matches.length === 0) {
       activeSearchMatchIndex = -1;
+      searching = false;
       updateSearchUi();
       setStatus("No matches found");
       await queueRenderPage(pageNum);
@@ -601,6 +606,8 @@ async function main(): Promise<void> {
 
     await queueRenderPage(active.page);
     setStatus("Ready");
+    searching = false;
+    updateSearchUi();
   };
 
   prevBtn?.addEventListener("click", async () => {

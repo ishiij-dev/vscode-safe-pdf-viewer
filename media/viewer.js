@@ -63,6 +63,7 @@
     let searchMatches = [];
     let activeSearchMatchIndex = -1;
     let searchToken = 0;
+    let searching = false;
     const pageTextCache = /* @__PURE__ */ new Map();
     const setStatus = (message) => {
       if (statusEl) {
@@ -72,10 +73,10 @@
     const updateSearchUi = () => {
       const hasMatches = searchMatches.length > 0;
       if (searchPrevBtn) {
-        searchPrevBtn.disabled = !hasMatches || rendering;
+        searchPrevBtn.disabled = !hasMatches || rendering || searching;
       }
       if (searchNextBtn) {
-        searchNextBtn.disabled = !hasMatches || rendering;
+        searchNextBtn.disabled = !hasMatches || rendering || searching;
       }
       if (!searchCountEl) {
         return;
@@ -372,7 +373,7 @@
       await renderPage(num);
     };
     const moveSearchMatch = async (delta) => {
-      if (searchMatches.length === 0) {
+      if (searching || searchMatches.length === 0) {
         return;
       }
       const total = searchMatches.length;
@@ -387,13 +388,16 @@
       const normalized = rawTerm.trim();
       currentSearchTerm = normalized;
       const token = ++searchToken;
+      searching = normalized.length > 0;
       if (!normalized) {
         searchMatches = [];
         activeSearchMatchIndex = -1;
+        searching = false;
         updateSearchUi();
         await queueRenderPage(pageNum);
         return;
       }
+      updateSearchUi();
       const termLower = normalized.toLocaleLowerCase();
       setStatus(`Searching "${normalized}"...`);
       const matches = await buildSearchMatches(termLower, token);
@@ -403,6 +407,7 @@
       searchMatches = matches;
       if (matches.length === 0) {
         activeSearchMatchIndex = -1;
+        searching = false;
         updateSearchUi();
         setStatus("No matches found");
         await queueRenderPage(pageNum);
@@ -414,6 +419,8 @@
       updateSearchUi();
       await queueRenderPage(active.page);
       setStatus("Ready");
+      searching = false;
+      updateSearchUi();
     };
     prevBtn?.addEventListener("click", async () => {
       if (pageNum <= 1) return;
