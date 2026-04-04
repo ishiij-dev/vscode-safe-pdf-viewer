@@ -57,7 +57,27 @@
         "command": "safePdfViewer.openExternal",
         "title": "Safe PDF Viewer: Open Current PDF Externally"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Safe PDF Viewer",
+      "properties": {
+        "safePdfViewer.security.externalLinkPolicy": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "confirm",
+            "block"
+          ],
+          "default": "confirm",
+          "markdownDescription": "Controls how external links are opened from Safe PDF Viewer (`allow` | `confirm` | `block`). Dangerous schemes (`javascript:`, `data:`, `file:`) are always blocked.",
+          "enumDescriptions": [
+            "Allow opening non-dangerous external links without confirmation.",
+            "Ask for confirmation before opening non-dangerous external links.",
+            "Block opening all external links."
+          ]
+        }
+      }
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run package",
