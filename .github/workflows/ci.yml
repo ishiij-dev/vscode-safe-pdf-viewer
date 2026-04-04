@@ -41,5 +41,20 @@ jobs:
 
       - run: npm ci
 
+      - name: Security audit
+        run: npm audit --audit-level=high --omit=dev
+
+      - name: Type check
+        run: npm run check-types
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Smoke tests
+        run: npm run test:smoke
+
       - name: Build
         run: npm run build

@@ -20,6 +20,10 @@
 <!-- e.g. Closes #3 -->
 
 ## Test Plan
+- [ ] `npm run check-types` passes locally
+- [ ] `npm run lint` passes locally
+- [ ] `npm run test:unit` passes locally
+- [ ] `npm run test:smoke` passes locally
 - [ ] `npm run build` passes locally
 - [ ] Tested with `F5` debug launch
 - [ ] PDF open + page/zoom operations verified

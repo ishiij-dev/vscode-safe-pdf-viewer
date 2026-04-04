@@ -8,6 +8,27 @@ updates:
       time: "12:00"
       timezone: "Asia/Tokyo"
     open-pull-requests-limit: 10
+    groups:
+      runtime-pdf:
+        patterns:
+          - "pdfjs-dist"
+        update-types:
+          - "minor"
+          - "patch"
+      build-tools:
+        patterns:
+          - "esbuild"
+          - "typescript"
+          - "@biomejs/*"
+        update-types:
+          - "minor"
+          - "patch"
+      types:
+        patterns:
+          - "@types/*"
+        update-types:
+          - "minor"
+          - "patch"
     labels:
       - "dependencies"
       - "automated"
