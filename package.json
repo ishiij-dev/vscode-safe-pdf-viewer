@@ -94,7 +94,7 @@
     "package": "npm run check-types && npm run lint && npm run test:all && npm run build"
   },
   "devDependencies": {
-    "@vscode/vsce": "^3.7.1",
+    "@vscode/vsce": "^3.9.2",
     "@biomejs/biome": "^2.4.11",
     "@types/node": "^25.6.0",
     "@types/vscode": "^1.115.0",
